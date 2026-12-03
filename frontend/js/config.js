@@ -13,7 +13,7 @@ const isLocalhost = window.location.hostname === "localhost" || window.location.
 // DEPLOYMENT SETTING: Replace this ONE URL with your Render service URL
 // Example: "https://foodspot-backend.onrender.com" (no trailing slash)
 // =========================================================================
-const PRODUCTION_BACKEND_ORIGIN = "https://your-backend-domain.example.com";
+const PRODUCTION_BACKEND_ORIGIN = "https://foodspot-backend-gt62.onrender.com";
 
 const DEFAULT_CONFIG = {
   APP_NAME: "FoodSpot",
