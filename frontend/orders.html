@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Orders — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <div class="dashboard-layout">
+    <aside id="customerSidebar"></aside>
+    <main class="dashboard-main">
+      <h1 style="margin-top:0;">My Orders</h1>
+      <div id="ordersList"></div>
+    </main>
+  </div>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api, triggerAuthenticatedDownload } from "./js/api.js";
+    import { escapeHtml, formatCurrency, formatDate, renderSidebar, renderLoading, renderEmpty, renderError, showToast } from "./js/ui.js";
+
+    renderSidebar("customerSidebar", [
+      { href: "customer-dashboard.html", label: "Overview", icon: "🏠" },
+      { href: "orders.html", label: "My Orders", icon: "🧾" },
+      { href: "reservations.html", label: "Reservations", icon: "📅" },
+      { href: "favourites.html", label: "Favourites", icon: "♥" },
+      { href: "support.html", label: "Support Tickets", icon: "💬" }
+    ], "orders.html");
+
+    async function loadOrders() {
+      const box = document.getElementById("ordersList");
+      renderLoading(box, "Loading your orders...");
+      try {
+        const orders = await api.get("/me/orders");
+        if (!orders.length) {
+          renderEmpty(box, "No orders yet", "Once you place an order, you can track it and download invoices here.", `<a href="restaurants.html" class="btn btn-primary mt-1">Order Now</a>`);
+          return;
+        }
+        box.innerHTML = `<div class="grid">${orders.map(o => `
+          <article class="card">
+            <div class="flex-between">
+              <div>
+                <h3 style="margin:0;">${escapeHtml(o.orderNumber)} — ${escapeHtml(o.restaurantName)}</h3>
+                <p class="small muted" style="margin:0.2rem 0;">${formatDate(o.createdAt)} • ${escapeHtml(o.orderType)} • Payment: ${escapeHtml(o.paymentMethod)} (${escapeHtml(o.paymentStatus)})</p>
+              </div>
+              <div class="flex-row">
+                <span class="badge badge-amber">${escapeHtml(o.status)}</span>
+                <strong>${formatCurrency(o.total)}</strong>
+              </div>
+            </div>
+            <p class="small mt-1">${(o.itemsSnapshot || []).map(i => `${i.quantity}× ${escapeHtml(i.itemName)}`).join(", ")}</p>
+            <div class="flex-row mt-1">
+              <a href="order-details.html?id=${encodeURIComponent(o.id)}" class="btn btn-sm btn-primary">Track &amp; Details</a>
+              <button class="btn btn-sm btn-outline invoice-btn" data-id="${escapeHtml(o.id)}" data-num="${escapeHtml(o.orderNumber)}">Invoice PDF</button>
+              <button class="btn btn-sm btn-secondary reorder-btn" data-id="${escapeHtml(o.id)}">Reorder</button>
+            </div>
+          </article>
+        `).join("")}</div>`;
+
+        box.querySelectorAll(".invoice-btn").forEach(b => {
+          b.addEventListener("click", () => triggerAuthenticatedDownload(`/orders/${b.dataset.id}/invoice`, `invoice-${b.dataset.num}.pdf`));
+        });
+        box.querySelectorAll(".reorder-btn").forEach(b => {
+          b.addEventListener("click", async () => {
+            await api.post(`/orders/${b.dataset.id}/reorder`, {});
+            showToast("Items added to cart!", "success");
+            window.location.href = "cart.html";
+          });
+        });
+      } catch (err) {
+        renderError(box, err.message, loadOrders);
+      }
+    }
+
+    initSessionObserver("orders", {
+      requireAuth: true,
+      onReady: (s) => { if (s) loadOrders(); }
+    });
+  </script>
+</body>
+</html>

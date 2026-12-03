@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Register Restaurant — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <main class="container section" style="max-width:860px;">
+    <div class="card">
+      <h1 style="margin-top:0;">Register Your Restaurant on FoodSpot</h1>
+      <p class="small muted">Submitted restaurants enter <strong>PENDING_APPROVAL</strong> and become publicly searchable once approved by a platform administrator.</p>
+      <form id="restRegForm">
+        <div class="form-row">
+          <div class="form-group"><label for="rName">Restaurant Name *</label><input id="rName" class="form-control" required></div>
+          <div class="form-group"><label for="rCuisines">Cuisines (comma separated) *</label><input id="rCuisines" class="form-control" placeholder="North Indian, Chinese" required></div>
+        </div>
+        <div class="form-group"><label for="rDesc">Description *</label><textarea id="rDesc" class="form-control" rows="3" required></textarea></div>
+        <div class="form-row">
+          <div class="form-group"><label for="rLogo">Logo Image URL</label><input id="rLogo" class="form-control" type="url" placeholder="https://..."></div>
+          <div class="form-group"><label for="rCover">Cover Image URL</label><input id="rCover" class="form-control" type="url" placeholder="https://..."></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label for="rOwnerName">Owner Name *</label><input id="rOwnerName" class="form-control" required></div>
+          <div class="form-group"><label for="rPhone">Contact Phone *</label><input id="rPhone" class="form-control" required></div>
+          <div class="form-group"><label for="rEmail">Restaurant Email *</label><input id="rEmail" class="form-control" type="email" required></div>
+        </div>
+        <div class="form-group"><label for="rAddr">Full Address *</label><input id="rAddr" class="form-control" required></div>
+        <div class="form-row">
+          <div class="form-group"><label for="rCity">City *</label><input id="rCity" class="form-control" required></div>
+          <div class="form-group"><label for="rState">State *</label><input id="rState" class="form-control" required></div>
+          <div class="form-group"><label for="rPin">Postal Code *</label><input id="rPin" class="form-control" required></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label for="rMinOrder">Min Order (INR)</label><input id="rMinOrder" class="form-control" type="number" min="0" value="100"></div>
+          <div class="form-group"><label for="rPrep">Prep Time (mins)</label><input id="rPrep" class="form-control" type="number" min="5" value="25"></div>
+          <div class="form-group"><label for="rRadius">Delivery Radius (km)</label><input id="rRadius" class="form-control" type="number" min="1" value="8"></div>
+          <div class="form-group"><label for="rPriceTier">Price Tier</label><select id="rPriceTier" class="form-control"><option value="$">$</option><option value="$$" selected>$$</option><option value="$$$">$$$</option></select></div>
+        </div>
+        <div class="flex-row mb-2">
+          <label class="small"><input id="optDelivery" type="checkbox" checked> Delivery</label>
+          <label class="small"><input id="optTakeaway" type="checkbox" checked> Takeaway</label>
+          <label class="small"><input id="optDineIn" type="checkbox" checked> Dine-In (Table QR)</label>
+          <label class="small"><input id="optReserve" type="checkbox" checked> Reservations</label>
+          <label class="small"><input id="optVegOnly" type="checkbox"> Pure Veg</label>
+        </div>
+        <button id="regRestBtn" type="submit" class="btn btn-primary">Submit Restaurant Application</button>
+      </form>
+    </div>
+  </main>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { showToast } from "./js/ui.js";
+
+    initSessionObserver("dashboard", { requireAuth: true });
+
+    document.getElementById("restRegForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("regRestBtn");
+      btn.disabled = true;
+      try {
+        const created = await api.post("/restaurants", {
+          name: document.getElementById("rName").value.trim(),
+          description: document.getElementById("rDesc").value.trim(),
+          logoUrl: document.getElementById("rLogo").value.trim(),
+          coverImageUrl: document.getElementById("rCover").value.trim(),
+          cuisineTypes: document.getElementById("rCuisines").value.split(",").map(s => s.trim()).filter(Boolean),
+          address: {
+            fullAddress: document.getElementById("rAddr").value.trim(),
+            city: document.getElementById("rCity").value.trim(),
+            state: document.getElementById("rState").value.trim(),
+            postalCode: document.getElementById("rPin").value.trim()
+          },
+          contact: {
+            ownerName: document.getElementById("rOwnerName").value.trim(),
+            phone: document.getElementById("rPhone").value.trim(),
+            email: document.getElementById("rEmail").value.trim()
+          },
+          deliverySettings: {
+            minimumOrder: Number(document.getElementById("rMinOrder").value || 0),
+            estimatedPreparationMinutes: Number(document.getElementById("rPrep").value || 25),
+            deliveryRadiusKm: Number(document.getElementById("rRadius").value || 8),
+            deliveryFee: 35,
+            packagingFee: 15
+          },
+          orderingOptions: {
+            deliveryAvailable: document.getElementById("optDelivery").checked,
+            takeawayAvailable: document.getElementById("optTakeaway").checked,
+            dineInAvailable: document.getElementById("optDineIn").checked,
+            reservationsAvailable: document.getElementById("optReserve").checked
+          },
+          vegOnly: document.getElementById("optVegOnly").checked,
+          priceTier: document.getElementById("rPriceTier").value
+        });
+        sessionStorage.setItem("foodspot_active_restaurant_id", created.id);
+        showToast("Restaurant submitted for admin approval!", "success");
+        window.location.href = "owner-dashboard.html";
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

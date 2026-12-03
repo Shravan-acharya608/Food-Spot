@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: foodspot-backend
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/public/health
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: FIREBASE_PROJECT_ID
+        value: foodspot-66ebe
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: FRONTEND_ORIGIN
+        value: https://food-spot.web.app,https://foodspot-66ebe.web.app,http://localhost:5000,http://127.0.0.1:5000
+      - key: FRONTEND_PUBLIC_URL
+        value: https://food-spot.web.app
+      - key: BACKEND_PUBLIC_URL
+        sync: false
+      - key: INITIAL_ADMIN_EMAIL
+        sync: false
+      - key: QR_HMAC_SECRET
+        generateValue: true
+      - key: PAYMENT_PROVIDER
+        value: DEMO
+      - key: DEMO_PAYMENT_ENABLED
+        value: "true"
+      - key: PHONE_OTP_ENABLED
+        value: "false"

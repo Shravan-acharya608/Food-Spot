@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Restaurant Profile — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <div class="dashboard-layout">
+    <aside id="ownerSidebar"></aside>
+    <main class="dashboard-main">
+      <div class="flex-between mb-2">
+        <h1 style="margin:0;">Restaurant Profile &amp; Operating Hours</h1>
+        <select id="restSelector" class="form-control" style="max-width:260px;"></select>
+      </div>
+      <div id="profileBox" class="card"></div>
+    </main>
+  </div>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { loadManagedRestaurants } from "./js/owner-context.js";
+    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, renderEmpty, showToast } from "./js/ui.js";
+
+    renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "restaurant-profile.html");
+
+    function renderForm(r) {
+      const box = document.getElementById("profileBox");
+      if (!r) { renderEmpty(box, "No restaurant selected"); return; }
+      box.innerHTML = `
+        <form id="editRestForm">
+          <div class="form-row">
+            <div class="form-group"><label>Name</label><input id="erName" class="form-control" value="${escapeHtml(r.name)}" required></div>
+            <div class="form-group"><label>Cuisines</label><input id="erCuisines" class="form-control" value="${escapeHtml((r.cuisineTypes || []).join(", "))}" required></div>
+          </div>
+          <div class="form-group"><label>Description</label><textarea id="erDesc" class="form-control" rows="2">${escapeHtml(r.description || "")}</textarea></div>
+          <div class="form-row">
+            <div class="form-group"><label>Logo URL</label><input id="erLogo" class="form-control" value="${escapeHtml(r.logoUrl || "")}"></div>
+            <div class="form-group"><label>Cover URL</label><input id="erCover" class="form-control" value="${escapeHtml(r.coverImageUrl || "")}"></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Phone</label><input id="erPhone" class="form-control" value="${escapeHtml(r.contact?.phone || "")}"></div>
+            <div class="form-group"><label>Min Order (INR)</label><input id="erMin" class="form-control" type="number" value="${r.deliverySettings?.minimumOrder || 0}"></div>
+            <div class="form-group"><label>Prep Time (mins)</label><input id="erPrep" class="form-control" type="number" value="${r.deliverySettings?.estimatedPreparationMinutes || 25}"></div>
+          </div>
+          <div class="form-group"><label>Weekly Holidays (comma separated, e.g. MONDAY)</label><input id="erHolidays" class="form-control" value="${escapeHtml((r.weeklyHolidays || []).join(", "))}"></div>
+          <div class="flex-row mb-2">
+            <label class="small"><input id="erTempClose" type="checkbox" ${r.temporarilyClosed ? "checked" : ""}> Temporarily Closed</label>
+            <label class="small"><input id="erDeliv" type="checkbox" ${r.orderingOptions?.deliveryAvailable ? "checked" : ""}> Delivery Enabled</label>
+            <label class="small"><input id="erTake" type="checkbox" ${r.orderingOptions?.takeawayAvailable ? "checked" : ""}> Takeaway Enabled</label>
+            <label class="small"><input id="erDine" type="checkbox" ${r.orderingOptions?.dineInAvailable ? "checked" : ""}> Dine-In Enabled</label>
+          </div>
+          <button type="submit" class="btn btn-primary">Save Changes</button>
+        </form>
+      `;
+
+      document.getElementById("editRestForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        await api.put(`/restaurants/${r.id}`, {
+          name: document.getElementById("erName").value.trim(),
+          description: document.getElementById("erDesc").value.trim(),
+          logoUrl: document.getElementById("erLogo").value.trim(),
+          coverImageUrl: document.getElementById("erCover").value.trim(),
+          cuisineTypes: document.getElementById("erCuisines").value.split(",").map(s => s.trim()).filter(Boolean),
+          address: r.address,
+          contact: { ...(r.contact || {}), phone: document.getElementById("erPhone").value.trim() },
+          weeklyHolidays: document.getElementById("erHolidays").value.split(",").map(s => s.trim().toUpperCase()).filter(Boolean),
+          deliverySettings: {
+            ...(r.deliverySettings || {}),
+            minimumOrder: Number(document.getElementById("erMin").value || 0),
+            estimatedPreparationMinutes: Number(document.getElementById("erPrep").value || 25)
+          },
+          orderingOptions: {
+            ...(r.orderingOptions || {}),
+            deliveryAvailable: document.getElementById("erDeliv").checked,
+            takeawayAvailable: document.getElementById("erTake").checked,
+            dineInAvailable: document.getElementById("erDine").checked
+          },
+          temporarilyClosed: document.getElementById("erTempClose").checked
+        });
+        showToast("Restaurant profile updated!", "success");
+      });
+    }
+
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      allowedRoles: ["RESTAURANT_OWNER", "RESTAURANT_MANAGER"],
+      onReady: (s) => { if (s) loadManagedRestaurants("restSelector", renderForm); }
+    });
+  </script>
+</body>
+</html>

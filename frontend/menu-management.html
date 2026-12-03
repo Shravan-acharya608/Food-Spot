@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Menu Management — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <div class="dashboard-layout">
+    <aside id="ownerSidebar"></aside>
+    <main class="dashboard-main">
+      <div class="flex-between mb-2">
+        <h1 style="margin:0;">Menu &amp; Category Management</h1>
+        <select id="restSelector" class="form-control" style="max-width:260px;"></select>
+      </div>
+      <div class="grid grid-2 mb-2">
+        <section class="card">
+          <h3 style="margin-top:0;">Add Category</h3>
+          <form id="catForm">
+            <div class="form-row">
+              <div class="form-group"><label>Category Name *</label><input id="cName" class="form-control" required></div>
+              <div class="form-group"><label>Display Order</label><input id="cOrder" class="form-control" type="number" value="1"></div>
+            </div>
+            <div class="form-group"><label>Description</label><input id="cDesc" class="form-control"></div>
+            <button type="submit" class="btn btn-primary btn-sm">Create Category</button>
+          </form>
+        </section>
+        <section class="card">
+          <h3 style="margin-top:0;">Add Food Item</h3>
+          <form id="itemForm">
+            <div class="form-row">
+              <div class="form-group"><label>Category *</label><select id="iCat" class="form-control" required></select></div>
+              <div class="form-group"><label>Food Name *</label><input id="iName" class="form-control" required></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label>Price (INR) *</label><input id="iPrice" class="form-control" type="number" step="0.01" min="1" required></div>
+              <div class="form-group"><label>Type</label><select id="iType" class="form-control"><option value="VEG">VEG</option><option value="NON_VEG">NON_VEG</option><option value="VEGAN">VEGAN</option><option value="EGG">EGG</option></select></div>
+              <div class="form-group"><label>Availability</label><select id="iAvail" class="form-control"><option value="AVAILABLE">AVAILABLE</option><option value="SOLD_OUT">SOLD_OUT</option><option value="TEMPORARILY_UNAVAILABLE">TEMPORARILY_UNAVAILABLE</option><option value="HIDDEN">HIDDEN</option></select></div>
+            </div>
+            <div class="form-group"><label>Description</label><input id="iDesc" class="form-control"></div>
+            <div class="form-row">
+              <div class="form-group"><label>Image URL</label><input id="iImg" class="form-control" type="url"></div>
+              <div class="form-group"><label>Allergens</label><input id="iAllergen" class="form-control" placeholder="Nuts, Dairy"></div>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">Create Menu Item</button>
+          </form>
+        </section>
+      </div>
+      <section class="card">
+        <h3 style="margin-top:0;">Current Menu Items</h3>
+        <div id="menuTableBox"></div>
+      </section>
+    </main>
+  </div>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { loadManagedRestaurants } from "./js/owner-context.js";
+    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, formatCurrency, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+
+    renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "menu-management.html");
+    let activeRest = null;
+
+    async function loadMenu(restaurant) {
+      activeRest = restaurant;
+      const box = document.getElementById("menuTableBox");
+      if (!restaurant) { renderEmpty(box, "No restaurant selected"); return; }
+      renderLoading(box, "Loading menu...");
+      const menu = await api.get(`/restaurants/${restaurant.id}/menu/manage`);
+      const cats = menu.categories || [];
+      const items = menu.items || [];
+
+      document.getElementById("iCat").innerHTML = cats.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join("");
+      if (!items.length) {
+        renderEmpty(box, "No menu items yet", "Create a category first, then add dishes above.");
+        return;
+      }
+
+      box.innerHTML = `<div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Dish</th><th>Price</th><th>Type</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>${items.map(i => `
+          <tr>
+            <td><strong>${escapeHtml(i.name)}</strong><div class="small muted">${escapeHtml(i.description || "")}</div></td>
+            <td>${formatCurrency(i.price)}</td>
+            <td>${escapeHtml(i.foodType)}</td>
+            <td><span class="badge ${i.availability === "AVAILABLE" ? "badge-green" : "badge-red"}">${escapeHtml(i.availability)}</span></td>
+            <td class="flex-row">
+              <button class="btn btn-sm btn-outline toggle-sold-btn" data-id="${escapeHtml(i.id)}" data-next="${i.availability === "AVAILABLE" ? "SOLD_OUT" : "AVAILABLE"}">${i.availability === "AVAILABLE" ? "Mark Sold Out" : "Mark Available"}</button>
+              <button class="btn btn-sm btn-danger del-item-btn" data-id="${escapeHtml(i.id)}">Delete</button>
+            </td>
+          </tr>`).join("")}</tbody>
+      </table></div>`;
+
+      box.querySelectorAll(".toggle-sold-btn").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const item = items.find(x => x.id === btn.dataset.id);
+          await api.put(`/restaurants/${activeRest.id}/menu-items/${item.id}`, { ...item, availability: btn.dataset.next });
+          showToast("Availability updated", "success");
+          loadMenu(activeRest);
+        });
+      });
+
+      box.querySelectorAll(".del-item-btn").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          if (!confirm("Delete this menu item?")) return;
+          await api.del(`/restaurants/${activeRest.id}/menu-items/${btn.dataset.id}`);
+          showToast("Menu item deleted", "success");
+          loadMenu(activeRest);
+        });
+      });
+    }
+
+    document.getElementById("catForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!activeRest) return;
+      await api.post(`/restaurants/${activeRest.id}/categories`, {
+        name: document.getElementById("cName").value.trim(),
+        description: document.getElementById("cDesc").value.trim(),
+        displayOrder: Number(document.getElementById("cOrder").value || 1),
+        active: true
+      });
+      showToast("Category added!", "success");
+      e.target.reset();
+      loadMenu(activeRest);
+    });
+
+    document.getElementById("itemForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!activeRest) return;
+      await api.post(`/restaurants/${activeRest.id}/menu-items`, {
+        categoryId: document.getElementById("iCat").value,
+        name: document.getElementById("iName").value.trim(),
+        price: Number(document.getElementById("iPrice").value),
+        foodType: document.getElementById("iType").value,
+        availability: document.getElementById("iAvail").value,
+        description: document.getElementById("iDesc").value.trim(),
+        imageUrl: document.getElementById("iImg").value.trim(),
+        allergenInformation: document.getElementById("iAllergen").value.trim(),
+        preparationTimeMinutes: 15
+      });
+      showToast("Food item added!", "success");
+      e.target.reset();
+      loadMenu(activeRest);
+    });
+
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      allowedRoles: ["RESTAURANT_OWNER", "RESTAURANT_MANAGER"],
+      onReady: (s) => { if (s) loadManagedRestaurants("restSelector", loadMenu); }
+    });
+  </script>
+</body>
+</html>

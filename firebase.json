@@ -1,0 +1,44 @@
+{
+  "hosting": {
+    "site": "food-spot",
+    "public": "frontend",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "cleanUrls": true,
+    "headers": [
+      {
+        "source": "**/*.@(js|css)",
+        "headers": [
+          { "key": "Cache-Control", "value": "public, max-age=3600" }
+        ]
+      },
+      {
+        "source": "firebase-messaging-sw.js",
+        "headers": [
+          { "key": "Cache-Control", "value": "no-cache" }
+        ]
+      }
+    ]
+  },
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "FoodSpot",
+        "supportEmail": "acharyashravan91@gmail.com",
+        "authorizedRedirectUris": [
+          "https://foodspot-66ebe.firebaseapp.com/__/auth/handler",
+          "https://food-spot.web.app/__/auth/handler",
+          "http://localhost:5000"
+        ]
+      }
+    }
+  }
+}

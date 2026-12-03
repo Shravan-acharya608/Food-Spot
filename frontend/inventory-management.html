@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Inventory Management — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <div class="dashboard-layout">
+    <aside id="ownerSidebar"></aside>
+    <main class="dashboard-main">
+      <div class="flex-between mb-2">
+        <h1 style="margin:0;">Inventory &amp; Stock Control</h1>
+        <select id="restSelector" class="form-control" style="max-width:260px;"></select>
+      </div>
+      <div class="grid grid-2 mb-2">
+        <section class="card">
+          <h3 style="margin-top:0;">Add Ingredient</h3>
+          <form id="ingForm">
+            <div class="form-row">
+              <div class="form-group"><label>Ingredient *</label><input id="inName" class="form-control" required></div>
+              <div class="form-group"><label>Unit *</label><input id="inUnit" class="form-control" placeholder="grams, pcs, ml" required></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label>Current Stock *</label><input id="inStock" class="form-control" type="number" step="0.01" min="0" required></div>
+              <div class="form-group"><label>Min Stock *</label><input id="inMin" class="form-control" type="number" step="0.01" min="0" required></div>
+              <div class="form-group"><label>Unit Price</label><input id="inPrice" class="form-control" type="number" step="0.01" min="0" value="0"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label>Supplier</label><input id="inSupplier" class="form-control"></div>
+              <div class="form-group"><label>Expiry Date</label><input id="inExpiry" class="form-control" type="date"></div>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">Add Ingredient</button>
+          </form>
+        </section>
+        <section class="card">
+          <h3 style="margin-top:0;">Stock Adjustment / Wastage / Purchase</h3>
+          <form id="txForm">
+            <div class="form-group"><label>Ingredient *</label><select id="txIng" class="form-control" required></select></div>
+            <div class="form-row">
+              <div class="form-group"><label>Type</label><select id="txType" class="form-control"><option value="PURCHASE">PURCHASE (+)</option><option value="WASTAGE">WASTAGE (-)</option><option value="ADJUSTMENT">ADJUSTMENT (+/-)</option><option value="CORRECTION">CORRECTION (+/-)</option></select></div>
+              <div class="form-group"><label>Quantity Delta *</label><input id="txQty" class="form-control" type="number" step="0.01" required></div>
+            </div>
+            <div class="form-group"><label>Note</label><input id="txNote" class="form-control" placeholder="Reason or invoice ref"></div>
+            <button type="submit" class="btn btn-secondary btn-sm">Record Transaction</button>
+          </form>
+        </section>
+      </div>
+      <section class="card mb-2">
+        <h3 style="margin-top:0;">Current Ingredients</h3>
+        <div id="ingTableBox"></div>
+      </section>
+      <section class="card">
+        <h3 style="margin-top:0;">Inventory Transaction Ledger</h3>
+        <div id="txTableBox"></div>
+      </section>
+    </main>
+  </div>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { loadManagedRestaurants } from "./js/owner-context.js";
+    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, formatDate, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+
+    renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "inventory-management.html");
+    let activeRest = null;
+
+    async function loadInventory(restaurant) {
+      activeRest = restaurant;
+      const box = document.getElementById("ingTableBox");
+      const txBox = document.getElementById("txTableBox");
+      if (!restaurant) { renderEmpty(box, "No restaurant selected"); return; }
+      renderLoading(box, "Loading inventory...");
+      const [ings, txs] = await Promise.all([
+        api.get(`/restaurant/inventory?restaurantId=${encodeURIComponent(restaurant.id)}`),
+        api.get(`/restaurant/inventory/transactions?restaurantId=${encodeURIComponent(restaurant.id)}`).catch(() => [])
+      ]);
+
+      document.getElementById("txIng").innerHTML = ings.map(i => `<option value="${escapeHtml(i.id)}">${escapeHtml(i.name)} (${escapeHtml(i.unit)})</option>`).join("");
+      if (!ings.length) {
+        renderEmpty(box, "No ingredients added");
+      } else {
+        box.innerHTML = `<div class="table-wrap"><table class="data-table">
+          <thead><tr><th>Ingredient</th><th>Stock</th><th>Min</th><th>Supplier</th><th>Expiry</th></tr></thead>
+          <tbody>${ings.map(i => `
+            <tr>
+              <td><strong>${escapeHtml(i.name)}</strong></td>
+              <td><span class="badge ${i.currentStock <= i.minimumStock ? "badge-red" : "badge-green"}">${i.currentStock} ${escapeHtml(i.unit)}</span></td>
+              <td>${i.minimumStock} ${escapeHtml(i.unit)}</td>
+              <td>${escapeHtml(i.supplierName || "—")}</td>
+              <td>${escapeHtml(i.expiryDate || "—")}</td>
+            </tr>`).join("")}</tbody>
+        </table></div>`;
+      }
+
+      if (!txs.length) {
+        renderEmpty(txBox, "No inventory transactions yet");
+      } else {
+        txBox.innerHTML = `<div class="table-wrap"><table class="data-table">
+          <thead><tr><th>Ingredient</th><th>Type</th><th>Delta</th><th>Stock After</th><th>Note</th><th>Date</th></tr></thead>
+          <tbody>${txs.slice(0, 25).map(t => `
+            <tr>
+              <td>${escapeHtml(t.ingredientName)}</td>
+              <td>${escapeHtml(t.transactionType)}</td>
+              <td>${t.quantityDelta}</td>
+              <td>${t.stockAfter}</td>
+              <td>${escapeHtml(t.note || "")}</td>
+              <td>${formatDate(t.createdAt)}</td>
+            </tr>`).join("")}</tbody>
+        </table></div>`;
+      }
+    }
+
+    document.getElementById("ingForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!activeRest) return;
+      await api.post("/restaurant/inventory", {
+        restaurantId: activeRest.id,
+        name: document.getElementById("inName").value.trim(),
+        unit: document.getElementById("inUnit").value.trim(),
+        currentStock: Number(document.getElementById("inStock").value),
+        minimumStock: Number(document.getElementById("inMin").value),
+        purchasePrice: Number(document.getElementById("inPrice").value || 0),
+        supplierName: document.getElementById("inSupplier").value.trim(),
+        expiryDate: document.getElementById("inExpiry").value
+      });
+      showToast("Ingredient added!", "success");
+      e.target.reset();
+      loadInventory(activeRest);
+    });
+
+    document.getElementById("txForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!activeRest) return;
+      try {
+        await api.post("/restaurant/inventory/transactions", {
+          restaurantId: activeRest.id,
+          ingredientId: document.getElementById("txIng").value,
+          transactionType: document.getElementById("txType").value,
+          quantityDelta: Number(document.getElementById("txQty").value),
+          note: document.getElementById("txNote").value.trim()
+        });
+        showToast("Stock updated!", "success");
+        e.target.reset();
+        loadInventory(activeRest);
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      allowedRoles: ["RESTAURANT_OWNER", "RESTAURANT_MANAGER"],
+      onReady: (s) => { if (s) loadManagedRestaurants("restSelector", loadInventory); }
+    });
+  </script>
+</body>
+</html>

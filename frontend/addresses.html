@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Saved Addresses — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <div class="dashboard-layout">
+    <aside id="customerSidebar"></aside>
+    <main class="dashboard-main">
+      <h1 style="margin-top:0;">Saved Delivery Addresses</h1>
+      <div class="grid grid-2">
+        <section class="card">
+          <h3 style="margin-top:0;">Add New Address</h3>
+          <form id="addressForm">
+            <div class="form-row">
+              <div class="form-group"><label for="aLabel">Label *</label><input id="aLabel" class="form-control" placeholder="Home, Work" required></div>
+              <div class="form-group"><label for="aName">Recipient Name *</label><input id="aName" class="form-control" required></div>
+            </div>
+            <div class="form-group"><label for="aPhone">Mobile *</label><input id="aPhone" class="form-control" type="tel" required></div>
+            <div class="form-group"><label for="aLine">Street Address *</label><input id="aLine" class="form-control" required></div>
+            <div class="form-row">
+              <div class="form-group"><label for="aCity">City *</label><input id="aCity" class="form-control" required></div>
+              <div class="form-group"><label for="aState">State *</label><input id="aState" class="form-control" required></div>
+              <div class="form-group"><label for="aPin">Postal Code *</label><input id="aPin" class="form-control" required></div>
+            </div>
+            <label class="small" style="display:block;margin-bottom:1rem;"><input id="aDefault" type="checkbox"> Set as default address</label>
+            <button type="submit" class="btn btn-primary">Save Address</button>
+          </form>
+        </section>
+        <section class="card">
+          <h3 style="margin-top:0;">Your Addresses</h3>
+          <div id="addressesList"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { escapeHtml, renderSidebar, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+
+    renderSidebar("customerSidebar", [
+      { href: "customer-dashboard.html", label: "Overview", icon: "🏠" },
+      { href: "addresses.html", label: "Saved Addresses", icon: "📍" },
+      { href: "checkout.html", label: "Checkout", icon: "💳" },
+      { href: "orders.html", label: "My Orders", icon: "🧾" }
+    ], "addresses.html");
+
+    async function loadAddresses() {
+      const box = document.getElementById("addressesList");
+      renderLoading(box, "Loading addresses...");
+      const list = await api.get("/me/addresses");
+      if (!list.length) {
+        renderEmpty(box, "No saved addresses", "Add an address for faster delivery checkout.");
+        return;
+      }
+      box.innerHTML = list.map(a => `
+        <div style="border-bottom:1px solid var(--border);padding:0.75rem 0;">
+          <div class="flex-between">
+            <strong>${escapeHtml(a.label)} ${a.default ? '<span class="badge badge-green">Default</span>' : ""}</strong>
+            <button class="btn btn-sm btn-outline del-addr-btn" data-id="${escapeHtml(a.id)}">Delete</button>
+          </div>
+          <p class="small" style="margin:0.25rem 0;">${escapeHtml(a.fullName)} • ${escapeHtml(a.phone)}</p>
+          <p class="small muted" style="margin:0;">${escapeHtml(a.addressLine)}, ${escapeHtml(a.city)}, ${escapeHtml(a.state)} - ${escapeHtml(a.postalCode)}</p>
+        </div>
+      `).join("");
+
+      box.querySelectorAll(".del-addr-btn").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          await api.del(`/me/addresses/${btn.dataset.id}`);
+          showToast("Address removed", "success");
+          loadAddresses();
+        });
+      });
+    }
+
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      onReady: async (s) => { if (s) loadAddresses(); }
+    });
+
+    document.getElementById("addressForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await api.post("/me/addresses", {
+          label: document.getElementById("aLabel").value.trim(),
+          fullName: document.getElementById("aName").value.trim(),
+          phone: document.getElementById("aPhone").value.trim(),
+          addressLine: document.getElementById("aLine").value.trim(),
+          city: document.getElementById("aCity").value.trim(),
+          state: document.getElementById("aState").value.trim(),
+          postalCode: document.getElementById("aPin").value.trim(),
+          isDefault: document.getElementById("aDefault").checked
+        });
+        showToast("Address saved!", "success");
+        e.target.reset();
+        loadAddresses();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  </script>
+</body>
+</html>

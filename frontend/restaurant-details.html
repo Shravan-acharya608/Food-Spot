@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Restaurant Menu — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+
+  <main class="container section">
+    <div id="restaurantBanner"></div>
+
+    <div class="grid" style="grid-template-columns:1fr;gap:1.5rem;margin-top:1.25rem;">
+      <section>
+        <div class="flex-between mb-2">
+          <h2 style="margin:0;">Menu</h2>
+          <div class="flex-row">
+            <input id="menuSearch" class="form-control" style="max-width:240px;" type="search" placeholder="Filter dishes...">
+            <a href="cart.html" class="btn btn-sm btn-primary">View Cart</a>
+          </div>
+        </div>
+        <div id="offersStrip" class="flex-row mb-2"></div>
+        <div id="menuContainer"></div>
+      </section>
+
+      <section id="reserve" class="card">
+        <h2 style="margin-top:0;">Book a Table</h2>
+        <form id="reservationForm">
+          <div class="form-row">
+            <div class="form-group">
+              <label for="resDate">Date</label>
+              <input id="resDate" class="form-control" type="date" required>
+            </div>
+            <div class="form-group">
+              <label for="resTime">Time</label>
+              <input id="resTime" class="form-control" type="time" value="19:30" required>
+            </div>
+            <div class="form-group">
+              <label for="resGuests">Guests</label>
+              <input id="resGuests" class="form-control" type="number" min="1" max="20" value="2" required>
+            </div>
+            <div class="form-group">
+              <label for="resSeating">Seating Preference</label>
+              <select id="resSeating" class="form-control">
+                <option value="Indoor">Indoor</option>
+                <option value="Outdoor">Outdoor</option>
+                <option value="Window">Window</option>
+                <option value="Family Section">Family Section</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="resRequests">Special Requests</label>
+            <input id="resRequests" class="form-control" type="text" placeholder="High chair, birthday note, allergies...">
+          </div>
+          <button type="submit" class="btn btn-primary">Request Reservation</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2 style="margin-top:0;">Customer Reviews</h2>
+        <div id="reviewsList"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer id="appFooter"></footer>
+
+  <script type="module">
+    import { initSessionObserver, getCachedSession } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { escapeHtml, formatCurrency, formatDate, imgWithFallback, renderLoading, renderEmpty, renderError, openModal, closeModal, showToast } from "./js/ui.js";
+
+    const params = new URLSearchParams(window.location.search);
+    const restaurantIdParam = params.get("id");
+    const slugParam = params.get("slug");
+    let currentRestaurant = null;
+    let menuData = { categories: [], items: [] };
+
+    initSessionObserver("restaurants");
+
+    async function loadRestaurant() {
+      const bannerEl = document.getElementById("restaurantBanner");
+      const menuEl = document.getElementById("menuContainer");
+      renderLoading(bannerEl, "Loading restaurant details...");
+      renderLoading(menuEl, "Loading menu...");
+
+      try {
+        const res = restaurantIdParam
+          ? await api.get(`/restaurants/${encodeURIComponent(restaurantIdParam)}`)
+          : await api.get(`/restaurants/slug/${encodeURIComponent(slugParam)}`);
+        currentRestaurant = res.restaurant;
+        const acceptingOrders = res.acceptingOrders;
+        document.title = `${currentRestaurant.name} — FoodSpot`;
+
+        const cover = imgWithFallback(currentRestaurant.coverImageUrl, "restaurantCover");
+        const logo = imgWithFallback(currentRestaurant.logoUrl, "restaurantLogo");
+
+        bannerEl.innerHTML = `
+          <div class="card" style="padding:0;overflow:hidden;">
+            <img src="${escapeHtml(cover.src)}" alt="${escapeHtml(currentRestaurant.name)}" style="width:100%;height:240px;object-fit:cover;" onerror="this.src='${escapeHtml(cover.fallback)}'">
+            <div style="padding:1.25rem;">
+              <div class="flex-between">
+                <div class="flex-row">
+                  <img src="${escapeHtml(logo.src)}" alt="Logo" style="width:64px;height:64px;border-radius:12px;object-fit:cover;border:1px solid var(--border);" onerror="this.src='${escapeHtml(logo.fallback)}'">
+                  <div>
+                    <h1 style="margin:0;">${escapeHtml(currentRestaurant.name)}</h1>
+                    <p class="muted small" style="margin:0.2rem 0;">${escapeHtml((currentRestaurant.cuisineTypes || []).join(", "))} • ★ ${currentRestaurant.rating || "New"} (${currentRestaurant.reviewCount || 0} reviews)</p>
+                  </div>
+                </div>
+                <div class="flex-row">
+                  <span class="badge ${acceptingOrders ? "badge-green" : "badge-red"}">${acceptingOrders ? "Accepting Orders" : "Currently Closed"}</span>
+                  <button id="favRestaurantBtn" class="btn btn-sm btn-outline">♥ Save Favourite</button>
+                </div>
+              </div>
+              <p class="mt-2">${escapeHtml(currentRestaurant.description)}</p>
+              <p class="small muted" style="margin:0;">
+                <strong>Address:</strong> ${escapeHtml(currentRestaurant.address?.fullAddress || "")}, ${escapeHtml(currentRestaurant.address?.city || "")} •
+                <strong>Phone:</strong> ${escapeHtml(currentRestaurant.contact?.phone || "N/A")} •
+                <strong>Min Order:</strong> ${formatCurrency(currentRestaurant.deliverySettings?.minimumOrder || 0)} •
+                <strong>Prep Time:</strong> ${currentRestaurant.deliverySettings?.estimatedPreparationMinutes || 25} mins
+              </p>
+            </div>
+          </div>`;
+
+        document.getElementById("favRestaurantBtn").addEventListener("click", async () => {
+          if (!getCachedSession()) {
+            showToast("Please sign in to save favourites.", "error");
+            return;
+          }
+          try {
+            await api.post("/me/favourites", { restaurantId: currentRestaurant.id });
+            showToast("Restaurant saved to favourites!", "success");
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+
+        const [menu, offers, reviews] = await Promise.all([
+          api.get(`/restaurants/${currentRestaurant.id}/menu`),
+          api.get(`/restaurants/${currentRestaurant.id}/coupons/public`).catch(() => []),
+          api.get(`/reviews/restaurant/${currentRestaurant.id}`).catch(() => [])
+        ]);
+
+        menuData = menu;
+        renderOffers(offers);
+        renderMenu("");
+        renderReviews(reviews);
+      } catch (err) {
+        renderError(bannerEl, err.message, loadRestaurant);
+        menuEl.innerHTML = "";
+      }
+    }
+
+    function renderOffers(offers) {
+      const el = document.getElementById("offersStrip");
+      if (!offers || offers.length === 0) { el.innerHTML = ""; return; }
+      el.innerHTML = offers.map(o => `<span class="badge badge-amber">Offer: <strong>${escapeHtml(o.code)}</strong> — ${o.discountType === "PERCENTAGE" ? `${o.discountValue}% off` : `${formatCurrency(o.discountValue)} off`}</span>`).join("");
+    }
+
+    function renderMenu(filterText) {
+      const el = document.getElementById("menuContainer");
+      const q = filterText.trim().toLowerCase();
+      const categories = menuData.categories || [];
+      const items = (menuData.items || []).filter(i => !q || i.name.toLowerCase().includes(q) || (i.description || "").toLowerCase().includes(q));
+
+      if (items.length === 0) {
+        renderEmpty(el, "No menu items match your filter");
+        return;
+      }
+
+      el.innerHTML = categories.map(cat => {
+        const catItems = items.filter(i => i.categoryId === cat.id);
+        if (catItems.length === 0) return "";
+        return `
+          <div class="mb-2">
+            <h3>${escapeHtml(cat.name)}</h3>
+            <div class="grid grid-2">
+              ${catItems.map(item => {
+                const img = imgWithFallback(item.imageUrl, "food");
+                const isAvailable = item.availability === "AVAILABLE";
+                return `
+                  <article class="card" style="display:flex;gap:1rem;align-items:center;">
+                    <img src="${escapeHtml(img.src)}" alt="${escapeHtml(item.name)}" style="width:92px;height:92px;border-radius:10px;object-fit:cover;flex-shrink:0;" onerror="this.src='${escapeHtml(img.fallback)}'">
+                    <div style="flex:1;min-width:0;">
+                      <div class="flex-between">
+                        <span class="veg-dot ${item.foodType === "NON_VEG" ? "non-veg" : ""}"></span>
+                        <strong>${formatCurrency(item.price)}</strong>
+                      </div>
+                      <h4 style="margin:0.25rem 0;">${escapeHtml(item.name)}</h4>
+                      <p class="small muted" style="margin:0 0 0.4rem;">${escapeHtml(item.description || "")}</p>
+                      ${item.allergenInformation ? `<p class="small muted" style="margin:0 0 0.4rem;">Allergens: ${escapeHtml(item.allergenInformation)}</p>` : ""}
+                      <button class="btn btn-sm ${isAvailable ? "btn-primary" : "btn-outline"} add-to-cart-btn" data-id="${escapeHtml(item.id)}" ${isAvailable ? "" : "disabled"}>
+                        ${isAvailable ? "Customize &amp; Add" : escapeHtml(item.availability.replaceAll("_", " "))}
+                      </button>
+                    </div>
+                  </article>`;
+              }).join("")}
+            </div>
+          </div>`;
+      }).join("");
+
+      el.querySelectorAll(".add-to-cart-btn").forEach(btn => {
+        btn.addEventListener("click", () => openItemModal(btn.dataset.id));
+      });
+    }
+
+    function openItemModal(itemId) {
+      if (!getCachedSession()) {
+        showToast("Please sign in to add items to your cart.", "error");
+        window.location.href = `login.html?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+        return;
+      }
+      const item = (menuData.items || []).find(i => i.id === itemId);
+      if (!item) return;
+
+      const custHtml = (item.customizationGroups || []).map(g => `
+        <div class="form-group">
+          <label>${escapeHtml(g.name)} ${g.required ? "*" : ""}</label>
+          ${(g.options || []).map(o => `
+            <label class="small" style="display:flex;gap:0.5rem;align-items:center;font-weight:400;">
+              <input type="${g.multiSelect ? "checkbox" : "radio"}" name="cust_${escapeHtml(g.id)}" value="${escapeHtml(o.id)}">
+              <span>${escapeHtml(o.name)} (+${formatCurrency(o.priceDelta)})</span>
+            </label>
+          `).join("")}
+        </div>
+      `).join("");
+
+      const addonsHtml = (item.addOns || []).length ? `
+        <div class="form-group">
+          <label>Add-ons</label>
+          ${item.addOns.filter(a => a.available).map(a => `
+            <label class="small" style="display:flex;gap:0.5rem;align-items:center;font-weight:400;">
+              <input type="checkbox" class="addon-check" value="${escapeHtml(a.id)}">
+              <span>${escapeHtml(a.name)} (+${formatCurrency(a.price)})</span>
+            </label>
+          `).join("")}
+        </div>` : "";
+
+      const spiceHtml = (item.spiceLevels || []).length ? `
+        <div class="form-group">
+          <label for="modalSpice">Spice Level</label>
+          <select id="modalSpice" class="form-control">
+            ${item.spiceLevels.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join("")}
+          </select>
+        </div>` : "";
+
+      openModal(item.name, `
+        <form id="addItemModalForm">
+          <p class="muted small">${escapeHtml(item.description || "")}</p>
+          ${custHtml}
+          ${addonsHtml}
+          ${spiceHtml}
+          <div class="form-row">
+            <div class="form-group">
+              <label for="modalQty">Quantity</label>
+              <input id="modalQty" class="form-control" type="number" min="1" max="20" value="1" required>
+            </div>
+            <div class="form-group">
+              <label for="modalInstr">Special Instructions</label>
+              <input id="modalInstr" class="form-control" type="text" placeholder="Less oil, extra napkins...">
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">Add to Cart • Base ${formatCurrency(item.price)}</button>
+        </form>
+      `);
+
+      document.getElementById("addItemModalForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const selectedCustomizationIds = Array.from(document.querySelectorAll('#addItemModalForm input[name^="cust_"]:checked')).map(el => el.value);
+        const selectedAddOnIds = Array.from(document.querySelectorAll('#addItemModalForm .addon-check:checked')).map(el => el.value);
+        const payload = {
+          restaurantId: currentRestaurant.id,
+          menuItemId: item.id,
+          quantity: Number(document.getElementById("modalQty").value || 1),
+          selectedCustomizationIds,
+          selectedAddOnIds,
+          spiceLevel: document.getElementById("modalSpice")?.value || "",
+          instructions: document.getElementById("modalInstr").value.trim(),
+          replaceExisting: false
+        };
+        try {
+          await api.post("/cart/items", payload);
+          closeModal();
+          showToast(`${item.name} added to cart!`, "success");
+        } catch (err) {
+          if (err.errorCode === "CART_RESTAURANT_CONFLICT") {
+            if (confirm(err.message)) {
+              await api.post("/cart/items", { ...payload, replaceExisting: true });
+              closeModal();
+              showToast(`Cart replaced with ${item.name}`, "success");
+            }
+          } else {
+            showToast(err.message, "error");
+          }
+        }
+      });
+    }
+
+    function renderReviews(reviews) {
+      const el = document.getElementById("reviewsList");
+      if (!reviews || reviews.length === 0) {
+        renderEmpty(el, "No reviews yet", "Reviews appear after customers complete an order.");
+        return;
+      }
+      el.innerHTML = reviews.map(r => `
+        <div style="border-bottom:1px solid var(--border);padding:0.75rem 0;">
+          <div class="flex-between">
+            <strong>${escapeHtml(r.customerName)}</strong>
+            <span class="badge badge-green">Restaurant ${r.restaurantRating}/5 • Food ${r.foodRating}/5</span>
+          </div>
+          <p class="small mt-1" style="margin-bottom:0.25rem;">${escapeHtml(r.reviewText)}</p>
+          <span class="small muted">${formatDate(r.createdAt)}</span>
+        </div>
+      `).join("");
+    }
+
+    document.getElementById("menuSearch").addEventListener("input", (e) => renderMenu(e.target.value));
+
+    document.getElementById("reservationForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!getCachedSession()) {
+        showToast("Please sign in to make a reservation.", "error");
+        window.location.href = `login.html?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+        return;
+      }
+      try {
+        const res = await api.post("/reservations", {
+          restaurantId: currentRestaurant.id,
+          date: document.getElementById("resDate").value,
+          time: document.getElementById("resTime").value,
+          guestCount: Number(document.getElementById("resGuests").value),
+          seatingPreference: document.getElementById("resSeating").value,
+          specialRequests: document.getElementById("resRequests").value.trim()
+        });
+        showToast(`Reservation ${res.reservationCode} submitted (Table ${res.tableNumber})!`, "success");
+        e.target.reset();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    document.getElementById("resDate").valueAsDate = new Date();
+    loadRestaurant();
+  </script>
+</body>
+</html>

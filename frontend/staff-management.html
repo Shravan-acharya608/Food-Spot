@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Staff &amp; Permissions — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <div class="dashboard-layout">
+    <aside id="ownerSidebar"></aside>
+    <main class="dashboard-main">
+      <div class="flex-between mb-2">
+        <h1 style="margin:0;">Staff &amp; Granular Permissions</h1>
+        <select id="restSelector" class="form-control" style="max-width:260px;"></select>
+      </div>
+      <section class="card mb-2">
+        <h3 style="margin-top:0;">Assign Manager or Kitchen Staff</h3>
+        <form id="staffForm">
+          <div class="form-row">
+            <div class="form-group"><label>Registered User Email *</label><input id="stEmail" class="form-control" type="email" required></div>
+            <div class="form-group"><label>Role *</label><select id="stRole" class="form-control"><option value="RESTAURANT_MANAGER">RESTAURANT_MANAGER</option><option value="KITCHEN_STAFF">KITCHEN_STAFF</option></select></div>
+          </div>
+          <div class="form-group">
+            <label>Permissions (select explicitly — managers do not get full owner access automatically)</label>
+            <div id="permChecks" class="flex-row"></div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">Assign Staff</button>
+        </form>
+      </section>
+      <section class="card">
+        <h3 style="margin-top:0;">Assigned Team</h3>
+        <div id="staffBox"></div>
+      </section>
+    </main>
+  </div>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { loadManagedRestaurants } from "./js/owner-context.js";
+    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+
+    renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "staff-management.html");
+    const PERMS = ["MANAGE_MENU","MANAGE_ORDERS","MANAGE_TABLES","MANAGE_RESERVATIONS","MANAGE_INVENTORY","VIEW_REPORTS","MANAGE_STAFF","MANAGE_COUPONS","MANAGE_RESTAURANT_PROFILE","MANAGE_KITCHEN","MANAGE_QR","MANAGE_SUPPORT"];
+    document.getElementById("permChecks").innerHTML = PERMS.map(p => `<label class="small" style="font-weight:400;"><input type="checkbox" class="perm-cb" value="${p}"> ${p}</label>`).join("");
+
+    let activeRest = null;
+
+    async function loadStaff(restaurant) {
+      activeRest = restaurant;
+      const box = document.getElementById("staffBox");
+      if (!restaurant) { renderEmpty(box, "No restaurant selected"); return; }
+      renderLoading(box, "Loading team...");
+      const list = await api.get(`/owner/restaurants/${restaurant.id}/staff`);
+      if (!list.length) { renderEmpty(box, "No managers or kitchen staff assigned yet"); return; }
+      box.innerHTML = `<div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Permissions</th><th>Actions</th></tr></thead>
+        <tbody>${list.map(s => `
+          <tr>
+            <td><strong>${escapeHtml(s.fullName)}</strong></td>
+            <td>${escapeHtml(s.email)}</td>
+            <td>${escapeHtml(s.role)}</td>
+            <td class="small">${escapeHtml((s.permissions || []).join(", "))}</td>
+            <td><button class="btn btn-sm btn-danger rm-st-btn" data-uid="${escapeHtml(s.uid)}">Remove</button></td>
+          </tr>`).join("")}</tbody>
+      </table></div>`;
+
+      box.querySelectorAll(".rm-st-btn").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          await api.del(`/owner/restaurants/${activeRest.id}/staff/${btn.dataset.uid}`);
+          showToast("Staff removed", "success");
+          loadStaff(activeRest);
+        });
+      });
+    }
+
+    document.getElementById("staffForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!activeRest) return;
+      const permissions = Array.from(document.querySelectorAll(".perm-cb:checked")).map(c => c.value);
+      try {
+        await api.post(`/owner/restaurants/${activeRest.id}/staff`, {
+          email: document.getElementById("stEmail").value.trim(),
+          role: document.getElementById("stRole").value,
+          permissions,
+          active: true
+        });
+        showToast("Staff assigned!", "success");
+        e.target.reset();
+        loadStaff(activeRest);
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      allowedRoles: ["RESTAURANT_OWNER", "RESTAURANT_MANAGER"],
+      onReady: (s) => { if (s) loadManagedRestaurants("restSelector", loadStaff); }
+    });
+  </script>
+</body>
+</html>

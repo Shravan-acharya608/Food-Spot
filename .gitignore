@@ -1,0 +1,12 @@
+# Secrets & Local Credentials (NEVER commit these)
+secrets/
+.env
+*.json.key
+*firebase-adminsdk*.json
+
+# Build & Runtime Artifacts
+backend/target/
+*.log
+firebase-debug.log*
+ui-debug.log*
+.firebase/

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Notifications — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <main class="container section" style="max-width:780px;">
+    <div class="flex-between mb-2">
+      <h1 style="margin:0;">Notifications</h1>
+      <button id="markAllBtn" class="btn btn-sm btn-outline">Mark All Read</button>
+    </div>
+    <div id="notifList"></div>
+  </main>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { escapeHtml, formatDate, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+
+    async function load() {
+      const box = document.getElementById("notifList");
+      renderLoading(box, "Loading notifications...");
+      const list = await api.get("/me/notifications");
+      if (!list.length) {
+        renderEmpty(box, "You're all caught up", "Order, reservation, payment, and offer alerts appear here.");
+        return;
+      }
+      box.innerHTML = `<div class="grid">${list.map(n => `
+        <article class="card" style="${n.read ? "" : "border-left:4px solid var(--primary);"}">
+          <div class="flex-between">
+            <strong>${escapeHtml(n.title)}</strong>
+            ${n.read ? `<span class="badge badge-gray">Read</span>` : `<button class="btn btn-sm btn-outline read-btn" data-id="${escapeHtml(n.id)}">Mark Read</button>`}
+          </div>
+          <p class="small mt-1">${escapeHtml(n.body)}</p>
+          <span class="small muted">${formatDate(n.createdAt)}</span>
+        </article>
+      `).join("")}</div>`;
+
+      box.querySelectorAll(".read-btn").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          await api.patch(`/me/notifications/${btn.dataset.id}/read`, {});
+          load();
+        });
+      });
+    }
+
+    initSessionObserver("dashboard", { requireAuth: true, onReady: (s) => { if (s) load(); } });
+    document.getElementById("markAllBtn").addEventListener("click", async () => {
+      await api.post("/me/notifications/read-all", {});
+      showToast("All notifications marked read", "success");
+      load();
+    });
+  </script>
+</body>
+</html>

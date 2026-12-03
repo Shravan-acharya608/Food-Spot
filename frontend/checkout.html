@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Checkout — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <main class="container section" style="max-width:960px;">
+    <h1 style="margin-top:0;">Secure Checkout</h1>
+    <div id="checkoutContainer"></div>
+  </main>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { escapeHtml, formatCurrency, renderLoading, renderEmpty, renderError, openModal, closeModal, showToast } from "./js/ui.js";
+
+    const params = new URLSearchParams(window.location.search);
+    const savedSession = JSON.parse(sessionStorage.getItem("foodspot_dine_in_session") || "null");
+    const dineInSessionId = params.get("dineInSessionId") || savedSession?.id || "";
+
+    let currentCart = null;
+    let appliedDiscount = 0;
+
+    async function loadCheckout() {
+      const box = document.getElementById("checkoutContainer");
+      renderLoading(box, "Preparing checkout...");
+      try {
+        const orderTypeDefault = dineInSessionId ? "DINE_IN" : "DELIVERY";
+        const [cart, addresses, pubCfg] = await Promise.all([
+          api.get(`/cart?orderType=${orderTypeDefault}`),
+          api.get("/me/addresses").catch(() => []),
+          api.get("/public/config").catch(() => ({}))
+        ]);
+        currentCart = cart;
+        if (!cart.items || cart.items.length === 0) {
+          renderEmpty(box, "Your cart is empty", "Add food items before checking out.", `<a href="restaurants.html" class="btn btn-primary mt-1">Browse Restaurants</a>`);
+          return;
+        }
+
+        box.innerHTML = `
+          <form id="checkoutForm" class="grid" style="grid-template-columns:1.4fr 1fr;gap:1.25rem;">
+            <section class="card">
+              <div class="form-group">
+                <label for="coOrderType">Order Type</label>
+                <select id="coOrderType" class="form-control">
+                  <option value="DELIVERY" ${!dineInSessionId ? "selected" : ""}>Delivery</option>
+                  <option value="TAKEAWAY">Takeaway / Self-Pickup</option>
+                  <option value="DINE_IN" ${dineInSessionId ? "selected" : ""}>Dine-in (Table QR Session)</option>
+                </select>
+              </div>
+
+              <div id="deliveryBlock">
+                <div class="flex-between mb-2">
+                  <label style="margin:0;font-weight:600;">Delivery Address</label>
+                  <a href="addresses.html" class="small">+ Manage Addresses</a>
+                </div>
+                <select id="coAddress" class="form-control mb-2">
+                  ${addresses.length === 0 ? `<option value="">No saved address — add one first</option>` :
+                    addresses.map(a => `<option value="${escapeHtml(a.id)}" ${a.default ? "selected" : ""}>${escapeHtml(a.label)}: ${escapeHtml(a.addressLine)}, ${escapeHtml(a.city)}</option>`).join("")}
+                </select>
+                <div class="form-group">
+                  <label for="coDeliveryNotes">Delivery Instructions</label>
+                  <input id="coDeliveryNotes" class="form-control" placeholder="Ring doorbell, leave at reception...">
+                </div>
+              </div>
+
+              <div id="takeawayBlock" style="display:none;">
+                <div class="form-group">
+                  <label for="coPickupTime">Preferred Pickup Time</label>
+                  <input id="coPickupTime" class="form-control" type="time">
+                </div>
+                <p class="small muted">Pickup from ${escapeHtml(cart.restaurantName)} counter once status is Ready for Pickup.</p>
+              </div>
+
+              <div id="dineInBlock" style="display:none;">
+                <div class="form-group">
+                  <label for="coDineSession">Active Table QR Session ID</label>
+                  <input id="coDineSession" class="form-control" value="${escapeHtml(dineInSessionId)}" placeholder="Scan a table QR to populate">
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="coCoupon">Coupon Code</label>
+                <div class="flex-row">
+                  <input id="coCoupon" class="form-control" style="flex:1;" placeholder="Enter promo code">
+                  <button type="button" id="applyCouponBtn" class="btn btn-outline">Apply</button>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="coPayment">Payment Method</label>
+                <select id="coPayment" class="form-control">
+                  <option value="CASH_ON_DELIVERY">Cash on Delivery</option>
+                  <option value="CASH_AT_RESTAURANT">Cash at Restaurant</option>
+                  ${pubCfg.paymentProvider === "RAZORPAY"
+                    ? `<option value="ONLINE_RAZORPAY">Online Payment (Razorpay)</option>`
+                    : `<option value="DEMO_SANDBOX">Online Payment (Demo Sandbox Mode)</option>`}
+                </select>
+                ${pubCfg.paymentProvider !== "RAZORPAY" ? `<p class="small muted mt-1">Gateway keys are not configured; online payment runs in clearly labelled <strong>Demo Sandbox Mode</strong> (not a real financial charge).</p>` : ""}
+              </div>
+            </section>
+
+            <aside class="card">
+              <h3 style="margin-top:0;">Order Summary</h3>
+              <p class="small muted">${escapeHtml(cart.restaurantName)} • ${cart.items.length} item(s)</p>
+              <div id="summaryTotals"></div>
+              <button id="placeOrderBtn" type="submit" class="btn btn-primary mt-2" style="width:100%;">Confirm &amp; Place Order</button>
+            </aside>
+          </form>`;
+
+        const typeSel = document.getElementById("coOrderType");
+        const syncBlocks = async () => {
+          const val = typeSel.value;
+          document.getElementById("deliveryBlock").style.display = val === "DELIVERY" ? "block" : "none";
+          document.getElementById("takeawayBlock").style.display = val === "TAKEAWAY" ? "block" : "none";
+          document.getElementById("dineInBlock").style.display = val === "DINE_IN" ? "block" : "none";
+          currentCart = await api.get(`/cart?orderType=${val}`);
+          renderTotals();
+        };
+        typeSel.addEventListener("change", syncBlocks);
+        renderTotals();
+        syncBlocks();
+
+        document.getElementById("applyCouponBtn").addEventListener("click", async () => {
+          const code = document.getElementById("coCoupon").value.trim();
+          if (!code) return;
+          try {
+            const res = await api.post("/coupons/validate", {
+              restaurantId: currentCart.restaurantId,
+              code,
+              subtotal: currentCart.subtotal
+            });
+            appliedDiscount = res.discountAmount || 0;
+            renderTotals();
+            showToast(`Coupon ${res.code} applied (-${formatCurrency(appliedDiscount)})!`, "success");
+          } catch (err) {
+            appliedDiscount = 0;
+            renderTotals();
+            showToast(err.message, "error");
+          }
+        });
+
+        document.getElementById("checkoutForm").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const btn = document.getElementById("placeOrderBtn");
+          btn.disabled = true;
+          try {
+            const orderType = typeSel.value;
+            const paymentMethod = document.getElementById("coPayment").value;
+            const order = await api.post("/orders", {
+              orderType,
+              paymentMethod,
+              addressId: orderType === "DELIVERY" ? document.getElementById("coAddress").value : null,
+              deliveryInstructions: document.getElementById("coDeliveryNotes")?.value.trim(),
+              pickupTime: document.getElementById("coPickupTime")?.value,
+              dineInSessionId: orderType === "DINE_IN" ? document.getElementById("coDineSession").value.trim() : null,
+              couponCode: document.getElementById("coCoupon").value.trim() || null,
+              source: dineInSessionId ? "TABLE_QR" : "DIRECT",
+              idempotencyKey: "ord_" + crypto.randomUUID()
+            });
+
+            const payInit = await api.post("/payments/create", { orderId: order.id, idempotencyKey: "pay_" + order.id });
+            if (payInit.demoMode) {
+              openModal("Demo Sandbox Payment", `
+                <p class="small"><strong>Demo Mode Notice:</strong> Payment gateway credentials are not configured. This simulates payment verification on the Java backend and is <strong>not a real transaction</strong>.</p>
+                <p>Order <strong>${escapeHtml(order.orderNumber)}</strong> • Total: <strong>${formatCurrency(order.total)}</strong></p>
+                <div class="flex-row mt-2">
+                  <button id="demoPaySuccess" class="btn btn-accent">Simulate Payment Success</button>
+                  <button id="demoPayFail" class="btn btn-outline">Simulate Payment Failure</button>
+                </div>
+              `);
+              document.getElementById("demoPaySuccess").addEventListener("click", async () => {
+                await api.post("/payments/verify", { paymentId: payInit.payment.id, demoSuccess: true });
+                closeModal();
+                window.location.href = `order-details.html?id=${encodeURIComponent(order.id)}`;
+              });
+              document.getElementById("demoPayFail").addEventListener("click", async () => {
+                await api.post("/payments/verify", { paymentId: payInit.payment.id, demoSuccess: false });
+                closeModal();
+                window.location.href = `order-details.html?id=${encodeURIComponent(order.id)}`;
+              });
+            } else {
+              showToast(`Order ${order.orderNumber} placed!`, "success");
+              window.location.href = `order-details.html?id=${encodeURIComponent(order.id)}`;
+            }
+          } catch (err) {
+            showToast(err.message, "error");
+          } finally {
+            btn.disabled = false;
+          }
+        });
+      } catch (err) {
+        renderError(box, err.message, loadCheckout);
+      }
+    }
+
+    function renderTotals() {
+      const el = document.getElementById("summaryTotals");
+      if (!el || !currentCart) return;
+      const estimatedFinal = Math.max(0, Number(currentCart.total || 0) - appliedDiscount);
+      el.innerHTML = `
+        <div class="flex-between small"><span>Subtotal</span><span>${formatCurrency(currentCart.subtotal)}</span></div>
+        <div class="flex-between small mt-1"><span>Discount</span><span>-${formatCurrency(appliedDiscount)}</span></div>
+        <div class="flex-between small mt-1"><span>Tax</span><span>${formatCurrency(currentCart.tax)}</span></div>
+        <div class="flex-between small mt-1"><span>Packaging Fee</span><span>${formatCurrency(currentCart.packagingFee)}</span></div>
+        <div class="flex-between small mt-1"><span>Delivery Fee</span><span>${formatCurrency(currentCart.deliveryFee)}</span></div>
+        <hr style="margin:0.75rem 0;border:none;border-top:1px solid var(--border);">
+        <div class="flex-between"><strong>Estimated Total</strong><strong>${formatCurrency(estimatedFinal)}</strong></div>`;
+    }
+
+    initSessionObserver("cart", {
+      requireAuth: true,
+      onReady: (s) => { if (s) loadCheckout(); }
+    });
+  </script>
+</body>
+</html>

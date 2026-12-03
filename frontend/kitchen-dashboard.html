@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kitchen Display System — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <div class="dashboard-layout">
+    <aside id="ownerSidebar"></aside>
+    <main class="dashboard-main">
+      <div class="flex-between mb-2">
+        <div>
+          <h1 style="margin:0;">Kitchen Display System (KDS)</h1>
+          <p class="small muted" style="margin:0.2rem 0 0;">Live preparation queue auto-refreshing every 15 seconds.</p>
+        </div>
+        <div class="flex-row">
+          <select id="restSelector" class="form-control" style="max-width:250px;"></select>
+          <button id="kdsRefreshBtn" class="btn btn-sm btn-outline">Refresh Now</button>
+        </div>
+      </div>
+      <div id="kdsBoard" class="kds-grid"></div>
+    </main>
+  </div>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { loadManagedRestaurants } from "./js/owner-context.js";
+    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, formatDate, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+
+    renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "kitchen-dashboard.html");
+    let activeRest = null;
+    let pollTimer = null;
+
+    async function loadKds(restaurant) {
+      activeRest = restaurant;
+      const board = document.getElementById("kdsBoard");
+      if (!restaurant) { renderEmpty(board, "No restaurant assigned"); return; }
+      if (!board.innerHTML) renderLoading(board, "Loading kitchen tickets...");
+
+      const orders = await api.get(`/restaurant/orders?restaurantId=${encodeURIComponent(restaurant.id)}`);
+      const activeTickets = orders.filter(o => ["CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY_FOR_DELIVERY"].includes(o.status));
+      if (!activeTickets.length) {
+        renderEmpty(board, "Kitchen queue is clear", "Confirmed orders appear here immediately for preparation.");
+        return;
+      }
+
+      board.innerHTML = activeTickets.map(o => {
+        const cls = o.status === "PREPARING" ? "preparing" : (o.status.startsWith("READY") ? "ready" : "");
+        return `
+          <article class="card kds-ticket ${cls}">
+            <div class="flex-between">
+              <strong>${escapeHtml(o.orderNumber)}</strong>
+              <span class="badge badge-amber">${escapeHtml(o.status)}</span>
+            </div>
+            <p class="small muted" style="margin:0.2rem 0;">${escapeHtml(o.orderType)} ${o.tableReference ? `• Table ${escapeHtml(o.tableReference)}` : ""} • Prep ~${o.estimatedPreparationTimeMinutes} mins</p>
+            <p class="small muted" style="margin:0 0 0.5rem;">Placed: ${formatDate(o.createdAt)}</p>
+            <ul style="margin:0;padding-left:1.1rem;">
+              ${(o.itemsSnapshot || []).map(i => `
+                <li class="small" style="margin-bottom:0.3rem;">
+                  <strong>${i.quantity}× ${escapeHtml(i.itemName)}</strong>
+                  ${i.spiceLevel ? `<span class="badge badge-red">${escapeHtml(i.spiceLevel)}</span>` : ""}
+                  ${(i.customizationsSummary || []).length ? `<div class="muted">${escapeHtml(i.customizationsSummary.join(", "))}</div>` : ""}
+                  ${i.instructions ? `<div class="muted">Note: ${escapeHtml(i.instructions)}</div>` : ""}
+                </li>`).join("")}
+            </ul>
+            <div class="flex-row mt-2">
+              ${o.status === "CONFIRMED" ? `<button class="btn btn-sm btn-primary kds-btn" data-id="${escapeHtml(o.id)}" data-status="PREPARING">Start Preparing</button>` : ""}
+              ${o.status === "PREPARING" ? `<button class="btn btn-sm btn-accent kds-btn" data-id="${escapeHtml(o.id)}" data-status="${o.orderType === "DELIVERY" ? "READY_FOR_DELIVERY" : "READY_FOR_PICKUP"}">Mark Ready</button>` : ""}
+              <button class="btn btn-sm btn-outline delay-btn" data-id="${escapeHtml(o.id)}" data-status="${escapeHtml(o.status)}">Report Delay / Stock</button>
+            </div>
+          </article>`;
+      }).join("");
+
+      board.querySelectorAll(".kds-btn").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          await api.patch(`/orders/${btn.dataset.id}/status`, { status: btn.dataset.status });
+          showToast("Kitchen status updated!", "success");
+          loadKds(activeRest);
+        });
+      });
+
+      board.querySelectorAll(".delay-btn").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const note = prompt("Enter delay or unavailable ingredient note for front-of-house:");
+          if (!note) return;
+          const nextStatus = btn.dataset.status === "CONFIRMED" ? "PREPARING" : btn.dataset.status;
+          if (btn.dataset.status === "CONFIRMED") {
+            await api.patch(`/orders/${btn.dataset.id}/status`, { status: nextStatus, kitchenDelayNote: note, unavailableIngredientNote: note });
+          } else {
+            showToast(`Note logged: ${note}`, "info");
+          }
+          loadKds(activeRest);
+        });
+      });
+    }
+
+    document.getElementById("kdsRefreshBtn").addEventListener("click", () => { if (activeRest) loadKds(activeRest); });
+
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      allowedRoles: ["RESTAURANT_OWNER", "RESTAURANT_MANAGER", "KITCHEN_STAFF"],
+      onReady: (s) => {
+        if (!s) return;
+        loadManagedRestaurants("restSelector", (r) => {
+          loadKds(r);
+          if (pollTimer) clearInterval(pollTimer);
+          if (r) pollTimer = setInterval(() => loadKds(r), 15000);
+        });
+      }
+    });
+  </script>
+</body>
+</html>

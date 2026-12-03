@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shopping Cart — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <main class="container section" style="max-width:920px;">
+    <div class="flex-between mb-2">
+      <h1 style="margin:0;">Your Cart</h1>
+      <button id="clearCartBtn" class="btn btn-sm btn-outline">Clear Cart</button>
+    </div>
+    <div id="cartContainer"></div>
+  </main>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { escapeHtml, formatCurrency, renderLoading, renderEmpty, renderError, showToast } from "./js/ui.js";
+
+    async function loadCart() {
+      const box = document.getElementById("cartContainer");
+      renderLoading(box, "Calculating server-verified cart...");
+      try {
+        const cart = await api.get("/cart?orderType=DELIVERY");
+        if (!cart.items || cart.items.length === 0) {
+          renderEmpty(box, "Your cart is empty", "Add dishes from any approved restaurant.", `<a href="restaurants.html" class="btn btn-primary mt-1">Browse Restaurants</a>`);
+          return;
+        }
+        box.innerHTML = `
+          <div class="grid" style="grid-template-columns:1.5fr 1fr;gap:1.25rem;">
+            <section class="card">
+              <h3 style="margin-top:0;">${escapeHtml(cart.restaurantName)}</h3>
+              ${cart.items.map(item => `
+                <div class="flex-between" style="padding:0.75rem 0;border-bottom:1px solid var(--border);">
+                  <div>
+                    <strong>${escapeHtml(item.menuItemName)}</strong>
+                    <div class="small muted">${formatCurrency(item.computedUnitPrice)} each ${item.spiceLevel ? `• ${escapeHtml(item.spiceLevel)}` : ""}</div>
+                    ${item.instructions ? `<div class="small muted">Note: ${escapeHtml(item.instructions)}</div>` : ""}
+                  </div>
+                  <div class="flex-row">
+                    <button class="btn btn-sm btn-outline qty-btn" data-id="${escapeHtml(item.id)}" data-qty="${item.quantity - 1}">-</button>
+                    <span><strong>${item.quantity}</strong></span>
+                    <button class="btn btn-sm btn-outline qty-btn" data-id="${escapeHtml(item.id)}" data-qty="${item.quantity + 1}">+</button>
+                    <strong style="min-width:70px;text-align:right;">${formatCurrency(item.computedLineTotal)}</strong>
+                  </div>
+                </div>
+              `).join("")}
+            </section>
+            <aside class="card">
+              <h3 style="margin-top:0;">Estimated Summary</h3>
+              <div class="flex-between small"><span>Subtotal</span><strong>${formatCurrency(cart.subtotal)}</strong></div>
+              <div class="flex-between small mt-1"><span>Tax</span><span>${formatCurrency(cart.tax)}</span></div>
+              <div class="flex-between small mt-1"><span>Packaging Fee</span><span>${formatCurrency(cart.packagingFee)}</span></div>
+              <div class="flex-between small mt-1"><span>Delivery Fee</span><span>${formatCurrency(cart.deliveryFee)}</span></div>
+              <hr style="margin:0.85rem 0;border:none;border-top:1px solid var(--border);">
+              <div class="flex-between"><strong>Estimated Total</strong><strong>${formatCurrency(cart.total)}</strong></div>
+              <p class="small muted mt-1">Final totals and coupon discounts are recalculated by the Java backend during checkout.</p>
+              <a href="checkout.html" class="btn btn-primary mt-2" style="width:100%;">Proceed to Checkout</a>
+            </aside>
+          </div>`;
+
+        box.querySelectorAll(".qty-btn").forEach(btn => {
+          btn.addEventListener("click", async () => {
+            const nextQty = Number(btn.dataset.qty);
+            if (nextQty <= 0) {
+              await api.del(`/cart/items/${btn.dataset.id}`);
+            } else {
+              await api.put(`/cart/items/${btn.dataset.id}`, { quantity: nextQty });
+            }
+            loadCart();
+          });
+        });
+      } catch (err) {
+        renderError(box, err.message, loadCart);
+      }
+    }
+
+    initSessionObserver("cart", {
+      requireAuth: true,
+      onReady: (s) => { if (s) loadCart(); }
+    });
+
+    document.getElementById("clearCartBtn").addEventListener("click", async () => {
+      await api.del("/cart");
+      showToast("Cart cleared", "success");
+      loadCart();
+    });
+  </script>
+</body>
+</html>

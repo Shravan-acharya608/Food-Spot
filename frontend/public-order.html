@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Table &amp; QR Ordering — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+
+  <main class="container section">
+    <div id="qrBanner" class="mb-2"></div>
+    <div id="sessionOrdersBox" class="card mb-2" style="display:none;">
+      <div class="flex-between">
+        <div>
+          <h3 style="margin:0;">Active Table Session</h3>
+          <p id="sessionInfoText" class="small muted" style="margin:0;"></p>
+        </div>
+        <div class="flex-row">
+          <button id="requestBillBtn" class="btn btn-sm btn-accent">Request Bill</button>
+          <a id="proceedDineInCheckout" href="checkout.html" class="btn btn-sm btn-primary">Checkout Cart</a>
+        </div>
+      </div>
+      <div id="sessionOrdersList" class="mt-2"></div>
+    </div>
+
+    <div id="publicMenuArea"></div>
+  </main>
+
+  <footer id="appFooter"></footer>
+
+  <script type="module">
+    import { initSessionObserver, getCachedSession } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { escapeHtml, formatCurrency, imgWithFallback, renderLoading, renderError, renderEmpty, showToast } from "./js/ui.js";
+
+    const params = new URLSearchParams(window.location.search);
+    const qrToken = params.get("qr");
+    const slug = params.get("slug");
+    const sourceParam = params.get("source") || "direct";
+
+    let restaurant = null;
+    let dineInSession = null;
+
+    initSessionObserver("restaurants");
+
+    async function initQrEntry() {
+      const bannerEl = document.getElementById("qrBanner");
+      const menuEl = document.getElementById("publicMenuArea");
+      renderLoading(bannerEl, "Validating ordering link...");
+
+      try {
+        if (qrToken) {
+          const qrInfo = await api.get(`/public/qr/${encodeURIComponent(qrToken)}`);
+          const restRes = await api.get(`/restaurants/${encodeURIComponent(qrInfo.restaurantId)}`);
+          restaurant = restRes.restaurant;
+
+          if (qrInfo.type === "TABLE") {
+            dineInSession = await api.post("/public/dine-in/sessions", { qrToken });
+            sessionStorage.setItem("foodspot_dine_in_session", JSON.stringify(dineInSession));
+            bannerEl.innerHTML = `
+              <div class="card" style="background:var(--accent-soft);border-color:var(--accent);">
+                <div class="flex-between">
+                  <div>
+                    <span class="badge badge-green">Verified Table QR</span>
+                    <h1 style="margin:0.35rem 0 0;">${escapeHtml(restaurant.name)} — Table ${escapeHtml(dineInSession.tableNumber)}</h1>
+                    <p class="small muted" style="margin:0;">Section: ${escapeHtml(qrInfo.section || "Main")} • Multiple orders allowed on this active session.</p>
+                  </div>
+                  <a href="checkout.html?dineInSessionId=${encodeURIComponent(dineInSession.id)}" class="btn btn-primary">Go to Table Checkout</a>
+                </div>
+              </div>`;
+            document.getElementById("sessionOrdersBox").style.display = "block";
+            document.getElementById("sessionInfoText").textContent = `Session ${dineInSession.id} • Status: ${dineInSession.sessionStatus}`;
+            document.getElementById("proceedDineInCheckout").href = `checkout.html?dineInSessionId=${encodeURIComponent(dineInSession.id)}`;
+            loadSessionOrders();
+          } else {
+            bannerEl.innerHTML = `
+              <div class="card">
+                <span class="badge badge-red">Restaurant Ordering QR</span>
+                <h1 style="margin:0.35rem 0 0;">${escapeHtml(restaurant.name)}</h1>
+                <p class="muted small" style="margin:0;">${escapeHtml(restaurant.description || "")}</p>
+              </div>`;
+          }
+        } else if (slug) {
+          const restRes = await api.get(`/restaurants/slug/${encodeURIComponent(slug)}?source=${encodeURIComponent(sourceParam)}`);
+          restaurant = restRes.restaurant;
+          bannerEl.innerHTML = `
+            <div class="card">
+              <div class="flex-between">
+                <div>
+                  <h1 style="margin:0;">${escapeHtml(restaurant.name)}</h1>
+                  <p class="muted small" style="margin:0.25rem 0 0;">${escapeHtml(restaurant.address?.fullAddress || "")}</p>
+                </div>
+                <a href="restaurant-details.html?id=${encodeURIComponent(restaurant.id)}" class="btn btn-outline btn-sm">Full Restaurant Page</a>
+              </div>
+            </div>`;
+        } else {
+          renderEmpty(bannerEl, "Invalid ordering link", "Missing restaurant slug or QR token.", `<a href="restaurants.html" class="btn btn-primary mt-1">Browse Restaurants</a>`);
+          return;
+        }
+
+        const menu = await api.get(`/restaurants/${restaurant.id}/menu`);
+        renderPublicMenu(menuEl, menu);
+      } catch (err) {
+        renderError(bannerEl, err.message, initQrEntry);
+      }
+    }
+
+    async function loadSessionOrders() {
+      if (!dineInSession) return;
+      const box = document.getElementById("sessionOrdersList");
+      try {
+        const orders = await api.get(`/public/dine-in/sessions/${encodeURIComponent(dineInSession.id)}/orders`);
+        if (!orders || orders.length === 0) {
+          box.innerHTML = `<p class="small muted">No orders placed on this table session yet.</p>`;
+          return;
+        }
+        box.innerHTML = orders.map(o => `
+          <div class="flex-between small" style="padding:0.4rem 0;border-top:1px solid var(--border);">
+            <span><strong>${escapeHtml(o.orderNumber)}</strong> (${o.itemsSnapshot?.length || 0} items)</span>
+            <span class="badge badge-amber">${escapeHtml(o.status)}</span>
+            <strong>${formatCurrency(o.total)}</strong>
+          </div>
+        `).join("");
+      } catch {}
+    }
+
+    function renderPublicMenu(el, menu) {
+      const items = (menu.items || []).filter(i => i.availability === "AVAILABLE");
+      if (items.length === 0) {
+        renderEmpty(el, "No dishes currently available");
+        return;
+      }
+      el.innerHTML = `<div class="grid grid-3">${items.map(item => {
+        const img = imgWithFallback(item.imageUrl, "food");
+        return `
+          <article class="card restaurant-card">
+            <img class="restaurant-card-img" src="${escapeHtml(img.src)}" alt="${escapeHtml(item.name)}" onerror="this.src='${escapeHtml(img.fallback)}'">
+            <div class="restaurant-card-body">
+              <div class="flex-between">
+                <span class="veg-dot ${item.foodType === "NON_VEG" ? "non-veg" : ""}"></span>
+                <strong>${formatCurrency(item.price)}</strong>
+              </div>
+              <h3 style="margin:0;font-size:1.05rem;">${escapeHtml(item.name)}</h3>
+              <p class="small muted" style="margin:0;">${escapeHtml(item.description || "")}</p>
+              <button class="btn btn-sm btn-primary qr-add-btn mt-1" data-id="${escapeHtml(item.id)}">Add to Order</button>
+            </div>
+          </article>`;
+      }).join("")}</div>`;
+
+      el.querySelectorAll(".qr-add-btn").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          if (!getCachedSession()) {
+            showToast("Please sign in to place your table order.", "error");
+            window.location.href = `login.html?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+            return;
+          }
+          try {
+            await api.post("/cart/items", {
+              restaurantId: restaurant.id,
+              menuItemId: btn.dataset.id,
+              quantity: 1,
+              replaceExisting: true
+            });
+            showToast("Added to cart!", "success");
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      });
+    }
+
+    document.getElementById("requestBillBtn").addEventListener("click", async () => {
+      if (!dineInSession) return;
+      try {
+        dineInSession = await api.post(`/public/dine-in/sessions/${encodeURIComponent(dineInSession.id)}/request-bill`, {});
+        document.getElementById("sessionInfoText").textContent = `Session ${dineInSession.id} • Status: ${dineInSession.sessionStatus}`;
+        showToast("Bill requested! Restaurant staff have been notified.", "success");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    initQrEntry();
+  </script>
+</body>
+</html>

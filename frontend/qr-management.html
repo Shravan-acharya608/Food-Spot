@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QR Ordering System — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <div class="dashboard-layout">
+    <aside id="ownerSidebar"></aside>
+    <main class="dashboard-main">
+      <div class="flex-between mb-2">
+        <h1 style="margin:0;">QR Ordering &amp; Table QR Codes</h1>
+        <select id="restSelector" class="form-control" style="max-width:260px;"></select>
+      </div>
+      <div id="qrContent"></div>
+    </main>
+  </div>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api, triggerAuthenticatedDownload } from "./js/api.js";
+    import { loadManagedRestaurants } from "./js/owner-context.js";
+    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+
+    renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "qr-management.html");
+    let activeRest = null;
+
+    async function loadQr(restaurant) {
+      activeRest = restaurant;
+      const box = document.getElementById("qrContent");
+      if (!restaurant) { renderEmpty(box, "No restaurant selected"); return; }
+      renderLoading(box, "Loading QR codes and scan analytics...");
+
+      const [restQr, tables, stats] = await Promise.all([
+        api.get(`/owner/restaurants/${restaurant.id}/qr`),
+        api.get(`/owner/restaurants/${restaurant.id}/tables`).catch(() => []),
+        api.get(`/owner/restaurants/${restaurant.id}/qr/stats`).catch(() => ({}))
+      ]);
+
+      const pngBlob = await api.downloadBlob(`/owner/restaurants/${restaurant.id}/qr/${encodeURIComponent(restQr.token)}/png`);
+      const pngUrl = URL.createObjectURL(pngBlob);
+
+      box.innerHTML = `
+        <div class="kpi-grid">
+          <div class="kpi-card"><div class="kpi-label">Restaurant QR Scans</div><div class="kpi-value">${stats.restaurantScans || 0}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Table QR Scans</div><div class="kpi-value">${stats.tableScans || 0}</div></div>
+          <div class="kpi-card"><div class="kpi-label">QR Orders Created</div><div class="kpi-value">${stats.qrOrdersCreated || 0}</div></div>
+          <div class="kpi-card"><div class="kpi-label">QR Orders Completed</div><div class="kpi-value">${stats.qrOrdersCompleted || 0}</div></div>
+        </div>
+
+        <section class="card mb-2">
+          <div class="flex-between">
+            <div>
+              <h2 style="margin-top:0;">Permanent Restaurant Public Ordering QR</h2>
+              <p class="small muted">Menu updates never invalidate this link. Disable or regenerate if needed.</p>
+              <p class="small"><code>${escapeHtml(restQr.targetUrl)}</code></p>
+              <div class="flex-row mt-1">
+                <button id="copyRestUrl" class="btn btn-sm btn-outline">Copy URL</button>
+                <button id="dlRestPng" class="btn btn-sm btn-primary">Download PNG</button>
+                <button id="dlRestPdf" class="btn btn-sm btn-secondary">Download Printable PDF</button>
+                <button id="regenRestQr" class="btn btn-sm btn-outline">Regenerate Token</button>
+                <button id="toggleRestQr" class="btn btn-sm ${restQr.active ? "btn-danger" : "btn-accent"}">${restQr.active ? "Disable Link" : "Enable Link"}</button>
+              </div>
+            </div>
+            <img src="${pngUrl}" alt="Restaurant QR Code" style="width:160px;height:160px;border:1px solid var(--border);border-radius:10px;">
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 style="margin-top:0;">Table-Specific QR Codes</h2>
+          ${!tables.length ? `<p class="small muted">Add tables in Table Management to generate per-table dine-in QR codes.</p>` : `
+            <div class="table-wrap"><table class="data-table">
+              <thead><tr><th>Table</th><th>Section</th><th>Capacity</th><th>QR Status</th><th>Actions</th></tr></thead>
+              <tbody>${tables.map(t => `
+                <tr>
+                  <td><strong>${escapeHtml(t.tableNumber)}</strong></td>
+                  <td>${escapeHtml(t.section)}</td>
+                  <td>${t.capacity}</td>
+                  <td>${t.qrTokenReference ? `<span class="badge badge-green">Generated</span>` : `<span class="badge badge-gray">Not Generated</span>`}</td>
+                  <td class="flex-row">
+                    <button class="btn btn-sm btn-primary gen-tqr" data-id="${escapeHtml(t.id)}" data-regen="false">${t.qrTokenReference ? "View / Ensure" : "Generate QR"}</button>
+                    ${t.qrTokenReference ? `
+                      <button class="btn btn-sm btn-outline dl-tpng" data-token="${escapeHtml(t.qrTokenReference)}" data-num="${escapeHtml(t.tableNumber)}">PNG</button>
+                      <button class="btn btn-sm btn-outline dl-tpdf" data-token="${escapeHtml(t.qrTokenReference)}" data-num="${escapeHtml(t.tableNumber)}">PDF</button>
+                      <button class="btn btn-sm btn-outline gen-tqr" data-id="${escapeHtml(t.id)}" data-regen="true">Regenerate</button>
+                      <button class="btn btn-sm btn-danger deact-tqr" data-id="${escapeHtml(t.id)}">Deactivate</button>
+                    ` : ""}
+                  </td>
+                </tr>`).join("")}</tbody>
+            </table></div>`}
+        </section>
+      `;
+
+      document.getElementById("copyRestUrl").addEventListener("click", async () => {
+        await navigator.clipboard.writeText(restQr.targetUrl);
+        showToast("Ordering URL copied!", "success");
+      });
+      document.getElementById("dlRestPng").addEventListener("click", () =>
+        triggerAuthenticatedDownload(`/owner/restaurants/${activeRest.id}/qr/${restQr.token}/png`, `${activeRest.slug}-qr.png`));
+      document.getElementById("dlRestPdf").addEventListener("click", () =>
+        triggerAuthenticatedDownload(`/owner/restaurants/${activeRest.id}/qr/${restQr.token}/pdf`, `${activeRest.slug}-qr-poster.pdf`));
+      document.getElementById("regenRestQr").addEventListener("click", async () => {
+        await api.post(`/owner/restaurants/${activeRest.id}/qr?regenerate=true`, {});
+        showToast("Restaurant QR regenerated", "success");
+        loadQr(activeRest);
+      });
+      document.getElementById("toggleRestQr").addEventListener("click", async () => {
+        await api.patch(`/owner/restaurants/${activeRest.id}/qr/status`, { active: !restQr.active });
+        showToast("QR status updated", "success");
+        loadQr(activeRest);
+      });
+
+      box.querySelectorAll(".gen-tqr").forEach(b => {
+        b.addEventListener("click", async () => {
+          await api.post(`/owner/restaurants/${activeRest.id}/tables/${b.dataset.id}/qr?regenerate=${b.dataset.regen}`, {});
+          showToast("Table QR updated", "success");
+          loadQr(activeRest);
+        });
+      });
+      box.querySelectorAll(".dl-tpng").forEach(b => {
+        b.addEventListener("click", () =>
+          triggerAuthenticatedDownload(`/owner/restaurants/${activeRest.id}/qr/${b.dataset.token}/png`, `table-${b.dataset.num}-qr.png`));
+      });
+      box.querySelectorAll(".dl-tpdf").forEach(b => {
+        b.addEventListener("click", () =>
+          triggerAuthenticatedDownload(`/owner/restaurants/${activeRest.id}/qr/${b.dataset.token}/pdf`, `table-${b.dataset.num}-qr.pdf`));
+      });
+      box.querySelectorAll(".deact-tqr").forEach(b => {
+        b.addEventListener("click", async () => {
+          await api.del(`/owner/restaurants/${activeRest.id}/tables/${b.dataset.id}/qr`);
+          showToast("Table QR deactivated", "success");
+          loadQr(activeRest);
+        });
+      });
+    }
+
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      allowedRoles: ["RESTAURANT_OWNER", "RESTAURANT_MANAGER"],
+      onReady: (s) => { if (s) loadManagedRestaurants("restSelector", loadQr); }
+    });
+  </script>
+</body>
+</html>

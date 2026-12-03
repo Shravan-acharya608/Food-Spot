@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Order Management — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <div class="dashboard-layout">
+    <aside id="ownerSidebar"></aside>
+    <main class="dashboard-main">
+      <div class="flex-between mb-2">
+        <h1 style="margin:0;">Incoming &amp; Active Orders</h1>
+        <div class="flex-row">
+          <select id="restSelector" class="form-control" style="max-width:250px;"></select>
+          <button id="refreshOrdersBtn" class="btn btn-sm btn-outline">Refresh</button>
+        </div>
+      </div>
+      <div id="ordersBox"></div>
+    </main>
+  </div>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api, triggerAuthenticatedDownload } from "./js/api.js";
+    import { loadManagedRestaurants } from "./js/owner-context.js";
+    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, formatCurrency, formatDate, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+
+    renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "order-management.html");
+    let activeRest = null;
+
+    async function loadOrders(restaurant) {
+      activeRest = restaurant;
+      const box = document.getElementById("ordersBox");
+      if (!restaurant) { renderEmpty(box, "No restaurant selected"); return; }
+      renderLoading(box, "Loading orders...");
+      const orders = await api.get(`/restaurant/orders?restaurantId=${encodeURIComponent(restaurant.id)}`);
+      if (!orders.length) {
+        renderEmpty(box, "No orders yet", "Incoming customer orders will appear here.");
+        return;
+      }
+
+      box.innerHTML = `<div class="grid">${orders.map(o => `
+        <article class="card">
+          <div class="flex-between">
+            <div>
+              <h3 style="margin:0;">${escapeHtml(o.orderNumber)} • ${escapeHtml(o.orderType)}</h3>
+              <p class="small muted" style="margin:0.2rem 0;">${escapeHtml(o.customerName)} (${escapeHtml(o.customerPhone || "No phone")}) • ${formatDate(o.createdAt)}</p>
+            </div>
+            <div class="flex-row">
+              <span class="badge badge-amber">${escapeHtml(o.status)}</span>
+              <span class="badge ${o.paymentStatus === "SUCCESS" ? "badge-green" : "badge-gray"}">${escapeHtml(o.paymentMethod)} (${escapeHtml(o.paymentStatus)})</span>
+              <strong>${formatCurrency(o.total)}</strong>
+            </div>
+          </div>
+          <p class="small mt-1">${(o.itemsSnapshot || []).map(i => `${i.quantity}× ${escapeHtml(i.itemName)}`).join(", ")}</p>
+          ${o.deliveryInstructions ? `<p class="small muted">Instructions: ${escapeHtml(o.deliveryInstructions)}</p>` : ""}
+          <div class="flex-row mt-1">
+            ${o.status === "PLACED" ? `
+              <button class="btn btn-sm btn-accent act-btn" data-id="${escapeHtml(o.id)}" data-status="CONFIRMED">Accept Order</button>
+              <button class="btn btn-sm btn-danger rej-btn" data-id="${escapeHtml(o.id)}">Reject</button>
+            ` : ""}
+            ${o.status === "CONFIRMED" ? `<button class="btn btn-sm btn-primary act-btn" data-id="${escapeHtml(o.id)}" data-status="PREPARING">Mark Preparing</button>` : ""}
+            ${o.status === "PREPARING" && o.orderType === "DELIVERY" ? `<button class="btn btn-sm btn-accent act-btn" data-id="${escapeHtml(o.id)}" data-status="READY_FOR_DELIVERY">Ready for Delivery</button>` : ""}
+            ${o.status === "PREPARING" && o.orderType !== "DELIVERY" ? `<button class="btn btn-sm btn-accent act-btn" data-id="${escapeHtml(o.id)}" data-status="READY_FOR_PICKUP">Ready for Pickup</button>` : ""}
+            ${o.status === "READY_FOR_PICKUP" ? `<button class="btn btn-sm btn-primary act-btn" data-id="${escapeHtml(o.id)}" data-status="COMPLETED">Mark Completed</button>` : ""}
+            <button class="btn btn-sm btn-outline inv-btn" data-id="${escapeHtml(o.id)}" data-num="${escapeHtml(o.orderNumber)}">Invoice PDF</button>
+          </div>
+        </article>
+      `).join("")}</div>`;
+
+      box.querySelectorAll(".act-btn").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          try {
+            await api.patch(`/orders/${btn.dataset.id}/status`, { status: btn.dataset.status });
+            showToast(`Order marked ${btn.dataset.status}`, "success");
+            loadOrders(activeRest);
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      });
+
+      box.querySelectorAll(".rej-btn").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const reason = prompt("Reason for rejecting order:");
+          if (!reason) return;
+          await api.patch(`/orders/${btn.dataset.id}/status`, { status: "REJECTED", reason });
+          showToast("Order rejected", "success");
+          loadOrders(activeRest);
+        });
+      });
+
+      box.querySelectorAll(".inv-btn").forEach(btn => {
+        btn.addEventListener("click", () => triggerAuthenticatedDownload(`/orders/${btn.dataset.id}/invoice`, `invoice-${btn.dataset.num}.pdf`));
+      });
+    }
+
+    document.getElementById("refreshOrdersBtn").addEventListener("click", () => { if (activeRest) loadOrders(activeRest); });
+
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      allowedRoles: ["RESTAURANT_OWNER", "RESTAURANT_MANAGER"],
+      onReady: (s) => { if (s) loadManagedRestaurants("restSelector", loadOrders); }
+    });
+  </script>
+</body>
+</html>

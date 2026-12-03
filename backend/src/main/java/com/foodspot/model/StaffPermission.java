@@ -1,0 +1,16 @@
+package com.foodspot.model;
+
+public enum StaffPermission {
+    MANAGE_MENU,
+    MANAGE_ORDERS,
+    MANAGE_TABLES,
+    MANAGE_RESERVATIONS,
+    MANAGE_INVENTORY,
+    VIEW_REPORTS,
+    MANAGE_STAFF,
+    MANAGE_COUPONS,
+    MANAGE_RESTAURANT_PROFILE,
+    MANAGE_KITCHEN,
+    MANAGE_QR,
+    MANAGE_SUPPORT
+}

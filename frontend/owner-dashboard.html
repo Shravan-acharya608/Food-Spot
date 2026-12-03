@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Owner &amp; Manager Dashboard — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <div class="dashboard-layout">
+    <aside id="ownerSidebar"></aside>
+    <main class="dashboard-main">
+      <div class="flex-between mb-2">
+        <div>
+          <h1 style="margin:0;">Restaurant Operations Overview</h1>
+          <p class="small muted" style="margin:0.2rem 0 0;">Live metrics computed directly from Cloud Firestore records.</p>
+        </div>
+        <div class="flex-row">
+          <select id="restSelector" class="form-control" style="max-width:280px;" aria-label="Select Restaurant"></select>
+          <a href="restaurant-registration.html" class="btn btn-sm btn-primary">+ Register Restaurant</a>
+        </div>
+      </div>
+
+      <div id="ownerContent"></div>
+    </main>
+  </div>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { loadManagedRestaurants } from "./js/owner-context.js";
+    import { renderBarChart } from "./js/charts.js";
+    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, formatCurrency, renderLoading, renderEmpty, renderError } from "./js/ui.js";
+
+    renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "owner-dashboard.html");
+
+    async function renderDashboard(restaurant) {
+      const box = document.getElementById("ownerContent");
+      if (!restaurant) {
+        renderEmpty(box, "No restaurants registered yet", "Register your restaurant to submit it for admin approval.", `<a href="restaurant-registration.html" class="btn btn-primary mt-1">Register Restaurant</a>`);
+        return;
+      }
+      renderLoading(box, `Loading analytics for ${restaurant.name}...`);
+      try {
+        const [analytics, orders, reservations] = await Promise.all([
+          api.get(`/restaurant/analytics?restaurantId=${encodeURIComponent(restaurant.id)}`),
+          api.get(`/restaurant/orders?restaurantId=${encodeURIComponent(restaurant.id)}`).catch(() => []),
+          api.get(`/restaurant/reservations?restaurantId=${encodeURIComponent(restaurant.id)}`).catch(() => [])
+        ]);
+
+        box.innerHTML = `
+          ${restaurant.approvalStatus !== "APPROVED" ? `<div class="notice-banner"><strong>Status: ${escapeHtml(restaurant.approvalStatus)}</strong> — Public customers cannot discover this restaurant until a platform administrator approves it.</div>` : ""}
+          <div class="kpi-grid">
+            <div class="kpi-card"><div class="kpi-label">Today's Orders</div><div class="kpi-value">${analytics.todayOrders}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Pending Orders</div><div class="kpi-value">${analytics.pendingOrders}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Completed Orders</div><div class="kpi-value">${analytics.completedOrders}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Cancelled Orders</div><div class="kpi-value">${analytics.cancelledOrders}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Today's Revenue</div><div class="kpi-value">${formatCurrency(analytics.todayRevenue)}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Weekly Revenue</div><div class="kpi-value">${formatCurrency(analytics.weeklyRevenue)}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Monthly Revenue</div><div class="kpi-value">${formatCurrency(analytics.monthlyRevenue)}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Low-Stock Items</div><div class="kpi-value">${analytics.lowStockCount}</div></div>
+          </div>
+
+          <div class="grid grid-2">
+            <section class="card">
+              <h3 style="margin-top:0;">Daily Revenue Trend</h3>
+              <div id="revChart"></div>
+            </section>
+            <section class="card">
+              <h3 style="margin-top:0;">Popular Food Items</h3>
+              <div id="popChart"></div>
+            </section>
+          </div>
+
+          <div class="grid grid-2 mt-2">
+            <section class="card">
+              <div class="flex-between mb-2"><h3 style="margin:0;">Recent Orders</h3><a href="order-management.html" class="small">Manage →</a></div>
+              ${orders.length ? orders.slice(0, 6).map(o => `
+                <div class="flex-between small" style="padding:0.45rem 0;border-bottom:1px solid var(--border);">
+                  <span><strong>${escapeHtml(o.orderNumber)}</strong> • ${escapeHtml(o.orderType)}</span>
+                  <span class="badge badge-amber">${escapeHtml(o.status)}</span>
+                  <strong>${formatCurrency(o.total)}</strong>
+                </div>`).join("") : `<p class="small muted">No orders received yet.</p>`}
+            </section>
+            <section class="card">
+              <div class="flex-between mb-2"><h3 style="margin:0;">Recent Reservations &amp; Low Stock</h3><a href="reservation-management.html" class="small">Manage →</a></div>
+              <p class="small muted">Total reservations: <strong>${reservations.length}</strong></p>
+              ${(analytics.lowStockIngredients || []).length ? analytics.lowStockIngredients.map(i => `
+                <div class="flex-between small" style="padding:0.35rem 0;border-bottom:1px solid var(--border);">
+                  <span>${escapeHtml(i.name)}</span>
+                  <span class="badge badge-red">${i.currentStock} / min ${i.minimumStock} ${escapeHtml(i.unit)}</span>
+                </div>`).join("") : `<p class="small muted">No low-stock alerts.</p>`}
+            </section>
+          </div>
+        `;
+
+        renderBarChart("revChart", Object.entries(analytics.dailyRevenueSeries || {}), { currency: true });
+        renderBarChart("popChart", (analytics.popularItems || []).map(p => [p.name, p.quantity]));
+      } catch (err) {
+        renderError(box, err.message, () => renderDashboard(restaurant));
+      }
+    }
+
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      allowedRoles: ["RESTAURANT_OWNER", "RESTAURANT_MANAGER", "KITCHEN_STAFF"],
+      onReady: (s) => { if (s) loadManagedRestaurants("restSelector", renderDashboard); }
+    });
+  </script>
+</body>
+</html>

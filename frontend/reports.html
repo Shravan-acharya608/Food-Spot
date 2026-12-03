@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Analytics &amp; Reports — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <div class="dashboard-layout">
+    <aside id="ownerSidebar"></aside>
+    <main class="dashboard-main">
+      <div class="flex-between mb-2">
+        <h1 style="margin:0;">Analytics &amp; Exportable Reports</h1>
+        <select id="restSelector" class="form-control" style="max-width:260px;"></select>
+      </div>
+      <div class="card mb-2 flex-between">
+        <div class="flex-row">
+          <label class="small">From <input id="repFrom" class="form-control" type="date"></label>
+          <label class="small">To <input id="repTo" class="form-control" type="date"></label>
+          <button id="applyDatesBtn" class="btn btn-sm btn-primary">Filter</button>
+        </div>
+        <div class="flex-row">
+          <button id="expCsvBtn" class="btn btn-sm btn-outline">Export CSV</button>
+          <button id="expPdfBtn" class="btn btn-sm btn-secondary">Export PDF</button>
+        </div>
+      </div>
+      <div id="reportsBox"></div>
+    </main>
+  </div>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api, triggerAuthenticatedDownload } from "./js/api.js";
+    import { loadManagedRestaurants } from "./js/owner-context.js";
+    import { renderBarChart } from "./js/charts.js";
+    import { OWNER_SIDEBAR_ITEMS, renderSidebar, formatCurrency, renderLoading, renderEmpty } from "./js/ui.js";
+
+    renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "reports.html");
+    let activeRest = null;
+
+    function dateQuery() {
+      const qs = new URLSearchParams({ restaurantId: activeRest.id });
+      const f = document.getElementById("repFrom").value;
+      const t = document.getElementById("repTo").value;
+      if (f) qs.set("fromDate", f);
+      if (t) qs.set("toDate", t);
+      return qs.toString();
+    }
+
+    async function loadReports(restaurant) {
+      activeRest = restaurant;
+      const box = document.getElementById("reportsBox");
+      if (!restaurant) { renderEmpty(box, "No restaurant selected"); return; }
+      renderLoading(box, "Computing analytics...");
+      const a = await api.get(`/restaurant/analytics?${dateQuery()}`);
+      box.innerHTML = `
+        <div class="kpi-grid">
+          <div class="kpi-card"><div class="kpi-label">Total Orders</div><div class="kpi-value">${a.totalOrders}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Total Revenue</div><div class="kpi-value">${formatCurrency(a.totalRevenue)}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Avg Order Value</div><div class="kpi-value">${formatCurrency(a.averageOrderValue)}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Cancellation Rate</div><div class="kpi-value">${a.cancellationRatePercent}%</div></div>
+          <div class="kpi-card"><div class="kpi-label">QR Scans</div><div class="kpi-value">${a.qrScans}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Coupon Redemptions</div><div class="kpi-value">${a.couponRedemptionsCount}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Wastage Units</div><div class="kpi-value">${a.wastageUnits}</div></div>
+        </div>
+        <div class="grid grid-2">
+          <section class="card"><h3 style="margin-top:0;">Payment Methods</h3><div id="pmChart"></div></section>
+          <section class="card"><h3 style="margin-top:0;">Order Sources (QR / Direct / Google)</h3><div id="srcChart"></div></section>
+        </div>
+      `;
+      renderBarChart("pmChart", Object.entries(a.paymentMethods || {}));
+      renderBarChart("srcChart", Object.entries(a.orderSources || {}));
+    }
+
+    document.getElementById("applyDatesBtn").addEventListener("click", () => { if (activeRest) loadReports(activeRest); });
+    document.getElementById("expCsvBtn").addEventListener("click", () => {
+      if (activeRest) triggerAuthenticatedDownload(`/restaurant/analytics/export/csv?${dateQuery()}`, `foodspot-report.csv`);
+    });
+    document.getElementById("expPdfBtn").addEventListener("click", () => {
+      if (activeRest) triggerAuthenticatedDownload(`/restaurant/analytics/export/pdf?${dateQuery()}`, `foodspot-report.pdf`);
+    });
+
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      allowedRoles: ["RESTAURANT_OWNER", "RESTAURANT_MANAGER"],
+      onReady: (s) => { if (s) loadManagedRestaurants("restSelector", loadReports); }
+    });
+  </script>
+</body>
+</html>

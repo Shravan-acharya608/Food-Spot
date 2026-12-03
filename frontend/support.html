@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Help &amp; Support Tickets — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <main class="container section" style="max-width:920px;">
+    <h1 style="margin-top:0;">Support &amp; Complaint Center</h1>
+    <div class="grid grid-2">
+      <section class="card">
+        <h3 style="margin-top:0;">Create Support Ticket</h3>
+        <form id="ticketForm">
+          <div class="form-group">
+            <label for="tCat">Category</label>
+            <select id="tCat" class="form-control">
+              <option value="ORDER_ISSUE">Order Issue</option>
+              <option value="PAYMENT_REFUND">Payment / Refund</option>
+              <option value="RESERVATION">Reservation</option>
+              <option value="ACCOUNT">Account</option>
+              <option value="OTHER">Other</option>
+            </select>
+          </div>
+          <div class="form-group"><label for="tOrder">Related Order ID (optional)</label><input id="tOrder" class="form-control"></div>
+          <div class="form-group"><label for="tRest">Restaurant ID (optional)</label><input id="tRest" class="form-control"></div>
+          <div class="form-group"><label for="tSubj">Subject *</label><input id="tSubj" class="form-control" required></div>
+          <div class="form-group"><label for="tDesc">Description *</label><textarea id="tDesc" class="form-control" rows="4" required></textarea></div>
+          <button type="submit" class="btn btn-primary">Submit Ticket</button>
+        </form>
+      </section>
+      <section class="card">
+        <h3 style="margin-top:0;">My Support Tickets</h3>
+        <div id="ticketsList"></div>
+      </section>
+    </div>
+  </main>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { escapeHtml, formatDate, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+
+    const params = new URLSearchParams(window.location.search);
+    document.getElementById("tOrder").value = params.get("orderId") || "";
+    document.getElementById("tRest").value = params.get("restaurantId") || "";
+
+    async function loadTickets() {
+      const box = document.getElementById("ticketsList");
+      renderLoading(box, "Loading tickets...");
+      const list = await api.get("/me/support/tickets");
+      if (!list.length) {
+        renderEmpty(box, "No support tickets", "Need help with an order? Submit a ticket on the left.");
+        return;
+      }
+      box.innerHTML = list.map(t => `
+        <div style="border-bottom:1px solid var(--border);padding:0.75rem 0;">
+          <div class="flex-between">
+            <strong>${escapeHtml(t.subject)}</strong>
+            <span class="badge badge-amber">${escapeHtml(t.status)}</span>
+          </div>
+          <p class="small muted" style="margin:0.2rem 0;">${escapeHtml(t.category)} • ${formatDate(t.createdAt)}</p>
+          <p class="small">${escapeHtml(t.description)}</p>
+          ${(t.messages || []).map(m => `<div class="small" style="background:#f6f5f2;padding:0.4rem 0.6rem;border-radius:6px;margin-top:0.35rem;"><strong>${escapeHtml(m.senderName)} (${escapeHtml(m.senderRole)}):</strong> ${escapeHtml(m.message)}</div>`).join("")}
+          <form class="reply-form flex-row mt-1" data-id="${escapeHtml(t.id)}">
+            <input class="form-control" style="flex:1;" placeholder="Add a reply..." required>
+            <button type="submit" class="btn btn-sm btn-outline">Send</button>
+          </form>
+        </div>
+      `).join("");
+
+      box.querySelectorAll(".reply-form").forEach(f => {
+        f.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const msg = f.querySelector("input").value.trim();
+          await api.post(`/support/tickets/${f.dataset.id}/reply`, { message: msg });
+          showToast("Reply sent", "success");
+          loadTickets();
+        });
+      });
+    }
+
+    initSessionObserver("dashboard", { requireAuth: true, onReady: (s) => { if (s) loadTickets(); } });
+
+    document.getElementById("ticketForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await api.post("/support/tickets", {
+        category: document.getElementById("tCat").value,
+        orderId: document.getElementById("tOrder").value.trim() || null,
+        restaurantId: document.getElementById("tRest").value.trim() || null,
+        subject: document.getElementById("tSubj").value.trim(),
+        description: document.getElementById("tDesc").value.trim()
+      });
+      showToast("Support ticket created!", "success");
+      e.target.reset();
+      loadTickets();
+    });
+  </script>
+</body>
+</html>

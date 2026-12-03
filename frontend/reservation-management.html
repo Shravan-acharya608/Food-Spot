@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reservation Management — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <div class="dashboard-layout">
+    <aside id="ownerSidebar"></aside>
+    <main class="dashboard-main">
+      <div class="flex-between mb-2">
+        <h1 style="margin:0;">Table Reservations</h1>
+        <select id="restSelector" class="form-control" style="max-width:260px;"></select>
+      </div>
+      <div id="reservationsBox"></div>
+    </main>
+  </div>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { loadManagedRestaurants } from "./js/owner-context.js";
+    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+
+    renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "reservation-management.html");
+    let activeRest = null;
+
+    async function loadReservations(restaurant) {
+      activeRest = restaurant;
+      const box = document.getElementById("reservationsBox");
+      if (!restaurant) { renderEmpty(box, "No restaurant selected"); return; }
+      renderLoading(box, "Loading reservations...");
+      const list = await api.get(`/restaurant/reservations?restaurantId=${encodeURIComponent(restaurant.id)}`);
+      if (!list.length) { renderEmpty(box, "No reservation requests yet"); return; }
+
+      box.innerHTML = `<div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Code</th><th>Guest</th><th>Date &amp; Time</th><th>Table / Party</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>${list.map(r => `
+          <tr>
+            <td><strong>${escapeHtml(r.reservationCode)}</strong></td>
+            <td>${escapeHtml(r.customerName)}<div class="small muted">${escapeHtml(r.customerPhone || "")}</div></td>
+            <td>${escapeHtml(r.date)} ${escapeHtml(r.time)}</td>
+            <td>Table ${escapeHtml(r.tableNumber)} (${r.guestCount} guests)</td>
+            <td><span class="badge badge-amber">${escapeHtml(r.status)}</span></td>
+            <td class="flex-row">
+              ${r.status === "PENDING" ? `
+                <button class="btn btn-sm btn-accent res-act" data-id="${escapeHtml(r.id)}" data-st="CONFIRMED">Confirm</button>
+                <button class="btn btn-sm btn-danger res-act" data-id="${escapeHtml(r.id)}" data-st="REJECTED">Reject</button>` : ""}
+              ${r.status === "CONFIRMED" ? `<button class="btn btn-sm btn-primary res-act" data-id="${escapeHtml(r.id)}" data-st="CHECKED_IN">Check In</button>` : ""}
+              ${r.status === "CHECKED_IN" ? `<button class="btn btn-sm btn-accent res-act" data-id="${escapeHtml(r.id)}" data-st="COMPLETED">Complete</button>` : ""}
+              ${r.status === "CONFIRMED" ? `<button class="btn btn-sm btn-outline res-act" data-id="${escapeHtml(r.id)}" data-st="NO_SHOW">No Show</button>` : ""}
+            </td>
+          </tr>`).join("")}</tbody>
+      </table></div>`;
+
+      box.querySelectorAll(".res-act").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const status = btn.dataset.st;
+          const rejectionReason = status === "REJECTED" ? prompt("Reason for rejecting:") : null;
+          await api.patch(`/reservations/${btn.dataset.id}/status`, { status, rejectionReason });
+          showToast(`Reservation ${status}`, "success");
+          loadReservations(activeRest);
+        });
+      });
+    }
+
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      allowedRoles: ["RESTAURANT_OWNER", "RESTAURANT_MANAGER"],
+      onReady: (s) => { if (s) loadManagedRestaurants("restSelector", loadReservations); }
+    });
+  </script>
+</body>
+</html>

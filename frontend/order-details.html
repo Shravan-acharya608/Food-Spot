@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Order Details — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <main class="container section" style="max-width:920px;">
+    <a href="orders.html" class="small">← Back to My Orders</a>
+    <div id="orderDetailsContainer" class="mt-2"></div>
+  </main>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api, triggerAuthenticatedDownload } from "./js/api.js";
+    import { escapeHtml, formatCurrency, formatDate, renderLoading, renderError, showToast } from "./js/ui.js";
+
+    const orderId = new URLSearchParams(window.location.search).get("id");
+
+    async function loadOrder() {
+      const box = document.getElementById("orderDetailsContainer");
+      if (!orderId) { renderError(box, "Missing order ID."); return; }
+      renderLoading(box, "Loading order status...");
+      try {
+        const data = await api.get(`/orders/${encodeURIComponent(orderId)}`);
+        const o = data.order;
+        const history = data.statusHistory || [];
+        const canReview = o.status === "COMPLETED" || o.status === "DELIVERED";
+
+        box.innerHTML = `
+          <div class="card mb-2">
+            <div class="flex-between">
+              <div>
+                <h1 style="margin:0;">${escapeHtml(o.orderNumber)}</h1>
+                <p class="small muted" style="margin:0.25rem 0;">${escapeHtml(o.restaurantName)} • ${escapeHtml(o.restaurantPhone || "")}</p>
+              </div>
+              <div class="flex-row">
+                <span class="badge badge-amber">${escapeHtml(o.status)}</span>
+                <span class="badge ${o.paymentStatus === "SUCCESS" ? "badge-green" : "badge-gray"}">${escapeHtml(o.paymentStatus)}</span>
+              </div>
+            </div>
+            ${data.deliveryOtpHint ? `<div class="notice-banner mt-2"><strong>Delivery OTP:</strong> Share OTP <strong>${escapeHtml(data.deliveryOtpHint)}</strong> with ${escapeHtml(data.deliveryPartnerName || "your delivery partner")} upon receiving your order.</div>` : ""}
+            ${o.kitchenDelayNote ? `<p class="small"><strong>Kitchen Update:</strong> ${escapeHtml(o.kitchenDelayNote)}</p>` : ""}
+            <div class="flex-row mt-2">
+              <button id="dlInvBtn" class="btn btn-sm btn-outline">Download Invoice PDF</button>
+              <button id="reorderBtn" class="btn btn-sm btn-secondary">Reorder</button>
+              ${data.cancellable ? `<button id="cancelOrderBtn" class="btn btn-sm btn-danger">Cancel Order</button>` : ""}
+              <a href="support.html?orderId=${encodeURIComponent(o.id)}&restaurantId=${encodeURIComponent(o.restaurantId)}" class="btn btn-sm btn-outline">Need Help?</a>
+            </div>
+          </div>
+
+          <div class="grid grid-2">
+            <section class="card">
+              <h3 style="margin-top:0;">Items</h3>
+              ${(o.itemsSnapshot || []).map(i => `
+                <div class="flex-between small" style="padding:0.5rem 0;border-bottom:1px solid var(--border);">
+                  <div>
+                    <strong>${i.quantity}× ${escapeHtml(i.itemName)}</strong>
+                    ${(i.customizationsSummary || []).length ? `<div class="muted">${escapeHtml(i.customizationsSummary.join(", "))}</div>` : ""}
+                    ${(i.addOnsSummary || []).length ? `<div class="muted">Add-ons: ${escapeHtml(i.addOnsSummary.join(", "))}</div>` : ""}
+                  </div>
+                  <strong>${formatCurrency(i.lineTotal)}</strong>
+                </div>
+              `).join("")}
+              <div class="mt-2 small">
+                <div class="flex-between"><span>Subtotal</span><span>${formatCurrency(o.subtotal)}</span></div>
+                <div class="flex-between"><span>Discount</span><span>-${formatCurrency(o.discount)}</span></div>
+                <div class="flex-between"><span>Tax</span><span>${formatCurrency(o.tax)}</span></div>
+                <div class="flex-between"><span>Packaging</span><span>${formatCurrency(o.packagingFee)}</span></div>
+                <div class="flex-between"><span>Delivery</span><span>${formatCurrency(o.deliveryFee)}</span></div>
+                <div class="flex-between mt-1"><strong>Total</strong><strong>${formatCurrency(o.total)}</strong></div>
+              </div>
+            </section>
+
+            <section class="card">
+              <h3 style="margin-top:0;">Live Order Timeline</h3>
+              <div class="timeline">
+                ${history.map(h => `
+                  <div class="timeline-item small">
+                    <strong>${escapeHtml(h.newStatus)}</strong>
+                    <div class="muted">${formatDate(h.timestamp)} ${h.reason ? `• ${escapeHtml(h.reason)}` : ""}</div>
+                  </div>
+                `).join("")}
+              </div>
+              <p class="small muted mt-2">Estimated Prep Time: ~${o.estimatedPreparationTimeMinutes} mins</p>
+            </section>
+          </div>
+
+          ${canReview ? `
+            <section class="card mt-2">
+              <h3 style="margin-top:0;">Rate Your Order</h3>
+              <form id="reviewForm">
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="revRest">Restaurant Rating (1-5)</label>
+                    <input id="revRest" class="form-control" type="number" min="1" max="5" value="5" required>
+                  </div>
+                  <div class="form-group">
+                    <label for="revFood">Food Rating (1-5)</label>
+                    <input id="revFood" class="form-control" type="number" min="1" max="5" value="5" required>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="revText">Written Review</label>
+                  <textarea id="revText" class="form-control" rows="3" required placeholder="Share your experience..."></textarea>
+                </div>
+                <button type="submit" class="btn btn-primary">Submit Review</button>
+              </form>
+            </section>` : ""}
+        `;
+
+        document.getElementById("dlInvBtn").addEventListener("click", () =>
+          triggerAuthenticatedDownload(`/orders/${o.id}/invoice`, `invoice-${o.orderNumber}.pdf`));
+        document.getElementById("reorderBtn").addEventListener("click", async () => {
+          await api.post(`/orders/${o.id}/reorder`, {});
+          window.location.href = "cart.html";
+        });
+        document.getElementById("cancelOrderBtn")?.addEventListener("click", async () => {
+          const reason = prompt("Reason for cancellation:");
+          if (!reason) return;
+          await api.post(`/orders/${o.id}/cancel`, { reason });
+          showToast("Order cancelled", "success");
+          loadOrder();
+        });
+        document.getElementById("reviewForm")?.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          try {
+            await api.post("/reviews", {
+              orderId: o.id,
+              restaurantRating: Number(document.getElementById("revRest").value),
+              foodRating: Number(document.getElementById("revFood").value),
+              reviewText: document.getElementById("revText").value.trim()
+            });
+            showToast("Thank you for your review!", "success");
+            e.target.reset();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      } catch (err) {
+        renderError(box, err.message, loadOrder);
+      }
+    }
+
+    initSessionObserver("orders", {
+      requireAuth: true,
+      onReady: (s) => { if (s) loadOrder(); }
+    });
+  </script>
+</body>
+</html>

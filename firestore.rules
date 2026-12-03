@@ -1,0 +1,627 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (FoodSpot Multi-Restaurant Platform)
+// ===============================================================
+//
+// Architecture Note:
+//   Most collections (restaurants, menus, tables, orders, payments, refunds,
+//   coupons, couponRedemptions, reservations, dineInSessions, qrCodes,
+//   qrAnalyticsEvents, inventory, recipes, deliveryAssignments, reviews,
+//   supportTickets, auditLogs, platformSettings, platformCategories) are
+//   written exclusively by the trusted Java Spring Boot backend via the
+//   Firebase Admin SDK (which bypasses Security Rules). Direct client writes
+//   on those collections are denied (`allow write: if false;`), while read
+//   access is tightly scoped by role, ownership, or public visibility status.
+//
+// Collection: users/{uid}
+// Document ID: Firebase Auth UID
+// Fields:
+//   - uid: string (required, immutable, matches {uid})
+//   - fullName: string (required, 1..120 chars)
+//   - email: string | null (optional, <= 254 chars, valid email)
+//   - phone: string | null (optional, 7..20 chars)
+//   - profileImageUrl: string | null (optional, valid http/https URL, <= 1000 chars)
+//   - roles: list<string> (required, 1..6 items in allowed UserRole values; immutable for self)
+//   - accountStatus: string (required, 'ACTIVE' | 'INACTIVE' | 'SUSPENDED'; immutable for self)
+//   - authProviders: list<string> | null (optional, <= 10 items)
+//   - emailVerified: bool (optional; immutable for self)
+//   - phoneVerified: bool (required; false on self-create; immutable for self)
+//   - fcmTokens: list<string> | null (optional, <= 20 items)
+//   - notificationPreferences: map<string, bool> | null (optional, <= 10 keys)
+//   - vehicleDetails: string | null (optional, <= 200 chars)
+//   - deliveryAvailable: bool (optional)
+//   - createdAt: int | timestamp (optional, immutable on update)
+//   - updatedAt: int | timestamp (optional)
+//
+// Collection: users/{uid}/addresses/{addressId}
+// Document ID: Address ID
+// Fields:
+//   - id: string | null (optional, matches {addressId}, immutable on update)
+//   - label: string (required, 1..50 chars)
+//   - fullName: string (required, 1..120 chars)
+//   - phone: string (required, 7..20 chars)
+//   - addressLine: string (required, 2..300 chars)
+//   - city: string (required, 1..100 chars)
+//   - state: string (required, 1..100 chars)
+//   - postalCode: string (required, 3..20 chars)
+//   - latitude: number | null (optional, -90..90)
+//   - longitude: number | null (optional, -180..180)
+//   - default / isDefault: bool (optional)
+//
+// Collection: restaurants/{restaurantId}
+//   - approvalStatus: string ('APPROVED' for public reads), active: bool, ownerUid: string
+//   - Subcollections: staff/{staffUid}, menuCategories/{categoryId},
+//     menuItems/{itemId}, tables/{tableId}
+//
+// Collection: carts/{uid} and carts/{uid}/items/{itemId}
+//   - Cart Header: uid (required, immutable, matches {uid}), restaurantId, restaurantName, items, updatedAt
+//   - Cart Item: id, menuItemId (required), menuItemName, imageUrl, quantity (required, 1..100),
+//     selectedCustomizationIds, selectedAddOnIds, spiceLevel, instructions,
+//     computedUnitPrice, computedLineTotal
+//
+// Collection: favourites/{uid}/items/{itemId}
+//   - id, uid (matches {uid}), restaurantId (required), restaurantName,
+//     menuItemId, menuItemName, imageUrl, createdAt (immutable)
+//
+// Collection: notifications/{notificationId}
+//   - recipientUid: string (immutable), read: bool (only client-updatable field)
+//
+// Backend-Managed Read-Scoped Collections (client writes denied):
+//   - orders/{orderId} and orders/{orderId}/statusHistory/{historyId}
+//   - reservations/{reservationId}
+//   - dineInSessions/{sessionId}, qrCodes/{token}, qrAnalyticsEvents/{eventId}
+//   - payments/{paymentId}, refunds/{refundId}
+//   - coupons/{couponId}, couponRedemptions/{redemptionId}
+//   - reviews/{reviewId}
+//   - ingredients/{ingredientId}, recipes/{recipeId}, inventoryTransactions/{transactionId}
+//   - deliveryAssignments/{assignmentId}
+//   - supportTickets/{ticketId}
+//   - auditLogs/{logId}, platformSettings/{docId}, platformCategories/{catId}
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny at root
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAuthenticated() {
+      return isSignedIn();
+    }
+
+    function isActiveUser() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus == 'ACTIVE';
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus == 'ACTIVE' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles is list &&
+        'PLATFORM_ADMIN' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    function isRestaurantOwner(restaurantId) {
+      return isSignedIn() &&
+        restaurantId is string &&
+        restaurantId.size() > 0 &&
+        exists(/databases/$(database)/documents/restaurants/$(restaurantId)) &&
+        get(/databases/$(database)/documents/restaurants/$(restaurantId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isRestaurantAnyStaff(restaurantId) {
+      return isSignedIn() &&
+        restaurantId is string &&
+        restaurantId.size() > 0 &&
+        exists(/databases/$(database)/documents/restaurants/$(restaurantId)/staff/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/restaurants/$(restaurantId)/staff/$(request.auth.uid)).data.active == true;
+    }
+
+    function isRestaurantStaff(restaurantId, perm) {
+      return isRestaurantAnyStaff(restaurantId) &&
+        get(/databases/$(database)/documents/restaurants/$(restaurantId)/staff/$(request.auth.uid)).data.permissions is list &&
+        perm in get(/databases/$(database)/documents/restaurants/$(restaurantId)/staff/$(request.auth.uid)).data.permissions;
+    }
+
+    function isApprovedPublicRestaurant(restaurantId) {
+      return restaurantId is string &&
+        restaurantId.size() > 0 &&
+        exists(/databases/$(database)/documents/restaurants/$(restaurantId)) &&
+        get(/databases/$(database)/documents/restaurants/$(restaurantId)).data.approvalStatus == 'APPROVED' &&
+        get(/databases/$(database)/documents/restaurants/$(restaurantId)).data.active == true;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+        (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isValidOptionalUrl(data, field, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] == '' ||
+        (data[field] is string && data[field].size() <= maxLen && isValidUrl(data[field]));
+    }
+
+    function isValidEpochOrTimestamp(val) {
+      return (val is int && val >= 0) || val is timestamp;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUserProfile(data) {
+      return hasOnlyAllowedFields([
+          'uid', 'fullName', 'email', 'phone', 'profileImageUrl',
+          'roles', 'accountStatus', 'authProviders', 'emailVerified',
+          'phoneVerified', 'fcmTokens', 'notificationPreferences',
+          'vehicleDetails', 'deliveryAvailable', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['uid', 'fullName', 'roles', 'accountStatus', 'phoneVerified']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        (!('email' in data) || data.email == null || data.email == '' || isValidEmail(data.email)) &&
+        (!('phone' in data) || data.phone == null || data.phone == '' || (data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 20)) &&
+        isValidOptionalUrl(data, 'profileImageUrl', 1000) &&
+        data.roles is list &&
+        data.roles.size() >= 1 &&
+        data.roles.size() <= 6 &&
+        data.roles.hasOnly([
+          'CUSTOMER', 'RESTAURANT_OWNER', 'RESTAURANT_MANAGER',
+          'KITCHEN_STAFF', 'DELIVERY_PARTNER', 'PLATFORM_ADMIN'
+        ]) &&
+        data.accountStatus is string &&
+        data.accountStatus in ['ACTIVE', 'INACTIVE', 'SUSPENDED'] &&
+        (!('authProviders' in data) || data.authProviders == null || (
+          data.authProviders is list &&
+          data.authProviders.size() <= 10 &&
+          (data.authProviders.size() == 0 || (data.authProviders[0] is string && data.authProviders[0].size() <= 64))
+        )) &&
+        (!('emailVerified' in data) || data.emailVerified is bool) &&
+        data.phoneVerified is bool &&
+        (!('fcmTokens' in data) || data.fcmTokens == null || (
+          data.fcmTokens is list &&
+          data.fcmTokens.size() <= 20 &&
+          (data.fcmTokens.size() == 0 || (data.fcmTokens[0] is string && data.fcmTokens[0].size() <= 512))
+        )) &&
+        (!('notificationPreferences' in data) || data.notificationPreferences == null || (
+          data.notificationPreferences is map &&
+          data.notificationPreferences.keys().size() <= 10 &&
+          data.notificationPreferences.keys().hasOnly([
+            'orders', 'reservations', 'offers', 'promotions', 'system', 'marketing'
+          ])
+        )) &&
+        (!('vehicleDetails' in data) || data.vehicleDetails == null || (data.vehicleDetails is string && data.vehicleDetails.size() <= 200)) &&
+        (!('deliveryAvailable' in data) || data.deliveryAvailable is bool) &&
+        (!('createdAt' in data) || isValidEpochOrTimestamp(data.createdAt)) &&
+        (!('updatedAt' in data) || isValidEpochOrTimestamp(data.updatedAt));
+    }
+
+    function isValidUserAddress(data, addressId) {
+      return hasOnlyAllowedFields([
+          'id', 'label', 'fullName', 'phone', 'addressLine',
+          'city', 'state', 'postalCode', 'latitude', 'longitude',
+          'default', 'isDefault'
+        ]) &&
+        hasRequiredFields(['label', 'fullName', 'phone', 'addressLine', 'city', 'state', 'postalCode']) &&
+        (!('id' in data) || data.id == null || (data.id is string && data.id == addressId && data.id.size() >= 1 && data.id.size() <= 128)) &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 50 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 20 &&
+        data.addressLine is string && data.addressLine.size() >= 2 && data.addressLine.size() <= 300 &&
+        data.city is string && data.city.size() >= 1 && data.city.size() <= 100 &&
+        data.state is string && data.state.size() >= 1 && data.state.size() <= 100 &&
+        data.postalCode is string && data.postalCode.size() >= 3 && data.postalCode.size() <= 20 &&
+        (!('latitude' in data) || data.latitude == null || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90)) &&
+        (!('longitude' in data) || data.longitude == null || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
+        (!('default' in data) || data.default is bool) &&
+        (!('isDefault' in data) || data.isDefault is bool);
+    }
+
+    function isValidCart(data, uid) {
+      return hasOnlyAllowedFields(['uid', 'restaurantId', 'restaurantName', 'items', 'updatedAt']) &&
+        hasRequiredFields(['uid']) &&
+        data.uid is string && data.uid == uid &&
+        (!('restaurantId' in data) || data.restaurantId == null || (data.restaurantId is string && data.restaurantId.size() >= 1 && data.restaurantId.size() <= 128)) &&
+        (!('restaurantName' in data) || data.restaurantName == null || (data.restaurantName is string && data.restaurantName.size() <= 200)) &&
+        (!('items' in data) || data.items == null || (data.items is list && data.items.size() <= 100)) &&
+        (!('updatedAt' in data) || isValidEpochOrTimestamp(data.updatedAt));
+    }
+
+    function isValidCartItem(data, itemId) {
+      return hasOnlyAllowedFields([
+          'id', 'menuItemId', 'menuItemName', 'imageUrl', 'quantity',
+          'selectedCustomizationIds', 'selectedAddOnIds', 'spiceLevel',
+          'instructions', 'computedUnitPrice', 'computedLineTotal'
+        ]) &&
+        hasRequiredFields(['menuItemId', 'quantity']) &&
+        (!('id' in data) || data.id == null || (data.id is string && data.id == itemId && data.id.size() >= 1 && data.id.size() <= 128)) &&
+        data.menuItemId is string && data.menuItemId.size() >= 1 && data.menuItemId.size() <= 128 &&
+        (!('menuItemName' in data) || data.menuItemName == null || (data.menuItemName is string && data.menuItemName.size() <= 200)) &&
+        isValidOptionalUrl(data, 'imageUrl', 1000) &&
+        data.quantity is int && data.quantity >= 1 && data.quantity <= 100 &&
+        (!('selectedCustomizationIds' in data) || data.selectedCustomizationIds == null || (
+          data.selectedCustomizationIds is list &&
+          data.selectedCustomizationIds.size() <= 50 &&
+          (data.selectedCustomizationIds.size() == 0 || (data.selectedCustomizationIds[0] is string && data.selectedCustomizationIds[0].size() <= 128))
+        )) &&
+        (!('selectedAddOnIds' in data) || data.selectedAddOnIds == null || (
+          data.selectedAddOnIds is list &&
+          data.selectedAddOnIds.size() <= 50 &&
+          (data.selectedAddOnIds.size() == 0 || (data.selectedAddOnIds[0] is string && data.selectedAddOnIds[0].size() <= 128))
+        )) &&
+        (!('spiceLevel' in data) || data.spiceLevel == null || (data.spiceLevel is string && data.spiceLevel.size() <= 50)) &&
+        (!('instructions' in data) || data.instructions == null || (data.instructions is string && data.instructions.size() <= 500)) &&
+        (!('computedUnitPrice' in data) || data.computedUnitPrice == null || (data.computedUnitPrice is number && data.computedUnitPrice >= 0 && data.computedUnitPrice <= 1000000)) &&
+        (!('computedLineTotal' in data) || data.computedLineTotal == null || (data.computedLineTotal is number && data.computedLineTotal >= 0 && data.computedLineTotal <= 10000000));
+    }
+
+    function isValidFavouriteItem(data, uid, itemId) {
+      return hasOnlyAllowedFields([
+          'id', 'uid', 'restaurantId', 'restaurantName',
+          'menuItemId', 'menuItemName', 'imageUrl', 'createdAt'
+        ]) &&
+        hasRequiredFields(['restaurantId']) &&
+        (!('id' in data) || data.id == null || (data.id is string && data.id == itemId && data.id.size() >= 1 && data.id.size() <= 128)) &&
+        (!('uid' in data) || (data.uid is string && data.uid == uid)) &&
+        data.restaurantId is string && data.restaurantId.size() >= 1 && data.restaurantId.size() <= 128 &&
+        (!('restaurantName' in data) || data.restaurantName == null || (data.restaurantName is string && data.restaurantName.size() <= 200)) &&
+        (!('menuItemId' in data) || data.menuItemId == null || (data.menuItemId is string && data.menuItemId.size() <= 128)) &&
+        (!('menuItemName' in data) || data.menuItemName == null || (data.menuItemName is string && data.menuItemName.size() <= 200)) &&
+        isValidOptionalUrl(data, 'imageUrl', 1000) &&
+        (!('createdAt' in data) || isValidEpochOrTimestamp(data.createdAt));
+    }
+
+    function isValidNotificationReadUpdate(newData, oldData) {
+      return newData.diff(oldData).affectedKeys().hasOnly(['read']) &&
+        newData.read is bool &&
+        newData.recipientUid == oldData.recipientUid;
+    }
+
+    // ===============================================================
+    // Users & Addresses
+    // ===============================================================
+
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isOwner(uid)
+        && isValidUserProfile(request.resource.data)
+        && request.resource.data.uid == uid
+        && uidUnchanged()
+        && request.resource.data.roles == ['CUSTOMER']
+        && request.resource.data.accountStatus == 'ACTIVE'
+        && request.resource.data.phoneVerified == false
+        && (!('emailVerified' in request.resource.data) || request.resource.data.emailVerified == false || request.auth.token.email_verified == true);
+      allow update: if isValidUserProfile(request.resource.data)
+        && uidNotModified()
+        && request.resource.data.uid == resource.data.uid
+        && (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt)
+        && (
+          (isOwner(uid)
+            && resource.data.accountStatus == 'ACTIVE'
+            && areImmutableFieldsUnchanged(['roles', 'accountStatus', 'emailVerified', 'phoneVerified', 'uid']))
+          || isAdmin()
+        );
+      allow delete: if false;
+
+      match /addresses/{addressId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidUserAddress(request.resource.data, addressId);
+        allow update: if isOwner(uid)
+          && isValidUserAddress(request.resource.data, addressId)
+          && (!('id' in resource.data) || request.resource.data.id == resource.data.id);
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // ===============================================================
+    // Restaurants, Staff, Menus & Tables (Backend-Managed Writes)
+    // ===============================================================
+
+    match /restaurants/{restaurantId} {
+      allow read: if (resource.data.approvalStatus == 'APPROVED' && resource.data.active == true)
+        || (isSignedIn() && resource.data.ownerUid == request.auth.uid)
+        || isRestaurantAnyStaff(restaurantId)
+        || isAdmin();
+      // Restaurant creation/updates are handled by the trusted Spring Boot backend
+      allow write: if false;
+
+      match /staff/{staffUid} {
+        allow read: if isRestaurantOwner(restaurantId)
+          || isOwner(staffUid)
+          || isAdmin();
+        allow write: if false;
+      }
+
+      match /menuCategories/{categoryId} {
+        allow read: if isApprovedPublicRestaurant(restaurantId)
+          || isRestaurantOwner(restaurantId)
+          || isRestaurantAnyStaff(restaurantId)
+          || isAdmin();
+        allow write: if false;
+      }
+
+      match /menuItems/{itemId} {
+        allow read: if (isApprovedPublicRestaurant(restaurantId) && resource.data.availability != 'HIDDEN')
+          || isRestaurantOwner(restaurantId)
+          || isRestaurantAnyStaff(restaurantId)
+          || isAdmin();
+        allow write: if false;
+      }
+
+      match /tables/{tableId} {
+        allow read: if isRestaurantOwner(restaurantId)
+          || isRestaurantAnyStaff(restaurantId)
+          || isAdmin();
+        allow write: if false;
+      }
+    }
+
+    // ===============================================================
+    // Orders & Status History (Backend-Managed Writes)
+    // ===============================================================
+
+    match /orders/{orderId} {
+      allow read: if (isSignedIn() && resource.data.customerUid == request.auth.uid)
+        || isRestaurantOwner(resource.data.restaurantId)
+        || isRestaurantStaff(resource.data.restaurantId, 'MANAGE_ORDERS')
+        || isRestaurantStaff(resource.data.restaurantId, 'MANAGE_KITCHEN')
+        || isAdmin();
+      allow write: if false;
+
+      match /statusHistory/{historyId} {
+        allow read: if isAdmin()
+          || (isSignedIn()
+            && exists(/databases/$(database)/documents/orders/$(orderId))
+            && (
+              get(/databases/$(database)/documents/orders/$(orderId)).data.customerUid == request.auth.uid
+              || isRestaurantOwner(get(/databases/$(database)/documents/orders/$(orderId)).data.restaurantId)
+              || isRestaurantStaff(get(/databases/$(database)/documents/orders/$(orderId)).data.restaurantId, 'MANAGE_ORDERS')
+              || isRestaurantStaff(get(/databases/$(database)/documents/orders/$(orderId)).data.restaurantId, 'MANAGE_KITCHEN')
+            ));
+        allow write: if false;
+      }
+    }
+
+    // ===============================================================
+    // Carts
+    // ===============================================================
+
+    match /carts/{uid} {
+      allow read: if isOwner(uid) && isActiveUser();
+      allow create: if isOwner(uid) && isActiveUser() && isValidCart(request.resource.data, uid);
+      allow update: if isOwner(uid)
+        && isActiveUser()
+        && isValidCart(request.resource.data, uid)
+        && request.resource.data.uid == resource.data.uid;
+      allow delete: if isOwner(uid) && isActiveUser();
+
+      match /items/{itemId} {
+        allow read: if isOwner(uid) && isActiveUser();
+        allow create: if isOwner(uid) && isActiveUser() && isValidCartItem(request.resource.data, itemId);
+        allow update: if isOwner(uid)
+          && isActiveUser()
+          && isValidCartItem(request.resource.data, itemId)
+          && (!('id' in resource.data) || request.resource.data.id == resource.data.id);
+        allow delete: if isOwner(uid) && isActiveUser();
+      }
+    }
+
+    // ===============================================================
+    // Reservations, Dine-In Sessions & QR Codes (Backend-Managed Writes)
+    // ===============================================================
+
+    match /reservations/{reservationId} {
+      allow read: if (isSignedIn() && resource.data.customerUid == request.auth.uid)
+        || isRestaurantOwner(resource.data.restaurantId)
+        || isRestaurantAnyStaff(resource.data.restaurantId)
+        || isAdmin();
+      allow write: if false;
+    }
+
+    match /dineInSessions/{sessionId} {
+      allow read: if isRestaurantOwner(resource.data.restaurantId)
+        || isRestaurantAnyStaff(resource.data.restaurantId)
+        || isAdmin();
+      allow write: if false;
+    }
+
+    match /qrCodes/{token} {
+      allow read: if isRestaurantOwner(resource.data.restaurantId)
+        || isRestaurantAnyStaff(resource.data.restaurantId)
+        || isAdmin();
+      allow write: if false;
+    }
+
+    match /qrAnalyticsEvents/{eventId} {
+      allow read: if isRestaurantOwner(resource.data.restaurantId)
+        || isRestaurantAnyStaff(resource.data.restaurantId)
+        || isAdmin();
+      allow write: if false;
+    }
+
+    // ===============================================================
+    // Payments & Refunds (Backend-Managed Writes)
+    // ===============================================================
+
+    match /payments/{paymentId} {
+      allow read: if (isSignedIn() && resource.data.customerUid == request.auth.uid)
+        || isRestaurantOwner(resource.data.restaurantId)
+        || isAdmin();
+      allow write: if false;
+    }
+
+    match /refunds/{refundId} {
+      allow read: if isRestaurantOwner(resource.data.restaurantId)
+        || isAdmin();
+      allow write: if false;
+    }
+
+    // ===============================================================
+    // Coupons & Redemptions (Backend-Managed Writes)
+    // ===============================================================
+
+    match /coupons/{couponId} {
+      allow read: if resource.data.active == true
+        || isRestaurantOwner(resource.data.restaurantId)
+        || isRestaurantAnyStaff(resource.data.restaurantId)
+        || isAdmin();
+      allow write: if false;
+    }
+
+    match /couponRedemptions/{redemptionId} {
+      allow read: if (isSignedIn() && resource.data.customerUid == request.auth.uid)
+        || isRestaurantOwner(resource.data.restaurantId)
+        || isAdmin();
+      allow write: if false;
+    }
+
+    // ===============================================================
+    // Reviews & Favourites
+    // ===============================================================
+
+    match /reviews/{reviewId} {
+      allow read: if resource.data.moderationStatus == 'PUBLISHED'
+        || (isSignedIn() && resource.data.customerUid == request.auth.uid)
+        || isAdmin();
+      allow write: if false;
+    }
+
+    match /favourites/{uid}/items/{itemId} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidFavouriteItem(request.resource.data, uid, itemId);
+      allow update: if isOwner(uid)
+        && isValidFavouriteItem(request.resource.data, uid, itemId)
+        && (!('uid' in resource.data) || request.resource.data.uid == resource.data.uid)
+        && (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isOwner(uid);
+    }
+
+    // ===============================================================
+    // Inventory & Recipes (Backend-Managed Writes)
+    // ===============================================================
+
+    match /ingredients/{ingredientId} {
+      allow read: if isRestaurantOwner(resource.data.restaurantId)
+        || isRestaurantStaff(resource.data.restaurantId, 'MANAGE_INVENTORY')
+        || isAdmin();
+      allow write: if false;
+    }
+
+    match /recipes/{recipeId} {
+      allow read: if isRestaurantOwner(resource.data.restaurantId)
+        || isRestaurantStaff(resource.data.restaurantId, 'MANAGE_INVENTORY')
+        || isAdmin();
+      allow write: if false;
+    }
+
+    match /inventoryTransactions/{transactionId} {
+      allow read: if isRestaurantOwner(resource.data.restaurantId)
+        || isRestaurantStaff(resource.data.restaurantId, 'MANAGE_INVENTORY')
+        || isAdmin();
+      allow write: if false;
+    }
+
+    // ===============================================================
+    // Delivery Assignments (Backend-Managed Writes)
+    // ===============================================================
+
+    match /deliveryAssignments/{assignmentId} {
+      allow read: if (isSignedIn() && (
+          resource.data.deliveryPartnerUid == request.auth.uid ||
+          resource.data.customerUid == request.auth.uid
+        ))
+        || isRestaurantOwner(resource.data.restaurantId)
+        || isAdmin();
+      allow write: if false;
+    }
+
+    // ===============================================================
+    // Notifications
+    // ===============================================================
+
+    match /notifications/{notificationId} {
+      allow read: if isSignedIn() && resource.data.recipientUid == request.auth.uid;
+      allow create, delete: if false;
+      allow update: if isSignedIn()
+        && resource.data.recipientUid == request.auth.uid
+        && isValidNotificationReadUpdate(request.resource.data, resource.data);
+    }
+
+    // ===============================================================
+    // Support Tickets, Audit Logs & Platform Config (Backend-Managed Writes)
+    // ===============================================================
+
+    match /supportTickets/{ticketId} {
+      allow read: if (isSignedIn() && resource.data.createdByUid == request.auth.uid)
+        || ('restaurantId' in resource.data && (
+          isRestaurantOwner(resource.data.restaurantId)
+          || isRestaurantStaff(resource.data.restaurantId, 'MANAGE_SUPPORT')
+        ))
+        || isAdmin();
+      allow write: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /platformSettings/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /platformCategories/{catId} {
+      allow read: if true;
+      allow write: if false;
+    }
+  }
+}

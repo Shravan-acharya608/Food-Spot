@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Platform Admin Console — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <main class="container section">
+    <h1 style="margin-top:0;">FoodSpot Platform Administration</h1>
+    <div id="adminKpis" class="kpi-grid"></div>
+
+    <div class="flex-row mb-2" role="tablist">
+      <button class="btn btn-sm btn-primary tab-btn" data-tab="restaurants">Restaurants</button>
+      <button class="btn btn-sm btn-outline tab-btn" data-tab="users">Users</button>
+      <button class="btn btn-sm btn-outline tab-btn" data-tab="orders">Orders</button>
+      <button class="btn btn-sm btn-outline tab-btn" data-tab="payments">Payments &amp; Refunds</button>
+      <button class="btn btn-sm btn-outline tab-btn" data-tab="support">Support Tickets</button>
+      <button class="btn btn-sm btn-outline tab-btn" data-tab="categories">Categories &amp; Settings</button>
+      <button class="btn btn-sm btn-outline tab-btn" data-tab="audit">Audit Logs</button>
+    </div>
+
+    <section id="adminTabContent" class="card"></section>
+  </main>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { escapeHtml, formatCurrency, formatDate, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+
+    let currentTab = "restaurants";
+
+    async function loadAdminKpis() {
+      const a = await api.get("/admin/analytics");
+      document.getElementById("adminKpis").innerHTML = `
+        <div class="kpi-card"><div class="kpi-label">Total Users</div><div class="kpi-value">${a.totalUsers}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Approved Restaurants</div><div class="kpi-value">${a.approvedRestaurants}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Pending Approvals</div><div class="kpi-value">${a.pendingRestaurants}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Total Orders</div><div class="kpi-value">${a.totalOrders}</div></div>
+        <div class="kpi-card"><div class="kpi-label">Platform GMV</div><div class="kpi-value">${formatCurrency(a.grossMerchandiseValue)}</div></div>
+      `;
+    }
+
+    async function loadTab(tab) {
+      currentTab = tab;
+      document.querySelectorAll(".tab-btn").forEach(b => {
+        b.className = `btn btn-sm tab-btn ${b.dataset.tab === tab ? "btn-primary" : "btn-outline"}`;
+      });
+      const box = document.getElementById("adminTabContent");
+      renderLoading(box, `Loading ${tab}...`);
+
+      if (tab === "restaurants") {
+        const list = await api.get("/admin/restaurants");
+        if (!list.length) { renderEmpty(box, "No restaurants registered"); return; }
+        box.innerHTML = `<div class="table-wrap"><table class="data-table">
+          <thead><tr><th>Restaurant</th><th>City</th><th>Status</th><th>Featured</th><th>Actions</th></tr></thead>
+          <tbody>${list.map(r => `
+            <tr>
+              <td><strong>${escapeHtml(r.name)}</strong><div class="small muted">${escapeHtml(r.contact?.email || "")}</div></td>
+              <td>${escapeHtml(r.address?.city || "")}</td>
+              <td><span class="badge ${r.approvalStatus === "APPROVED" ? "badge-green" : "badge-amber"}">${escapeHtml(r.approvalStatus)}</span></td>
+              <td>${r.featured ? "Yes" : "No"}</td>
+              <td class="flex-row">
+                <button class="btn btn-sm btn-accent rest-app" data-id="${escapeHtml(r.id)}" data-st="APPROVED" data-feat="true">Approve</button>
+                <button class="btn btn-sm btn-danger rest-app" data-id="${escapeHtml(r.id)}" data-st="REJECTED">Reject</button>
+                <button class="btn btn-sm btn-outline rest-app" data-id="${escapeHtml(r.id)}" data-st="SUSPENDED">Suspend</button>
+              </td>
+            </tr>`).join("")}</tbody>
+        </table></div>`;
+        box.querySelectorAll(".rest-app").forEach(btn => btn.addEventListener("click", async () => {
+          const st = btn.dataset.st;
+          const reason = (st === "REJECTED" || st === "SUSPENDED") ? prompt(`Reason for ${st}:`) : null;
+          await api.patch(`/admin/restaurants/${btn.dataset.id}/approval`, {
+            approvalStatus: st,
+            reason,
+            featured: btn.dataset.feat === "true"
+          });
+          showToast(`Restaurant ${st}`, "success");
+          loadAdminKpis();
+          loadTab("restaurants");
+        }));
+      } else if (tab === "users") {
+        const users = await api.get("/admin/users");
+        box.innerHTML = `<div class="table-wrap"><table class="data-table">
+          <thead><tr><th>User</th><th>Roles</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody>${users.map(u => `
+            <tr>
+              <td><strong>${escapeHtml(u.fullName)}</strong><div class="small muted">${escapeHtml(u.email)}</div></td>
+              <td class="small">${escapeHtml((u.roles || []).join(", "))}</td>
+              <td><span class="badge ${u.accountStatus === "ACTIVE" ? "badge-green" : "badge-red"}">${escapeHtml(u.accountStatus)}</span></td>
+              <td class="flex-row">
+                <button class="btn btn-sm btn-outline usr-st" data-uid="${escapeHtml(u.uid)}" data-st="${u.accountStatus === "ACTIVE" ? "SUSPENDED" : "ACTIVE"}">${u.accountStatus === "ACTIVE" ? "Suspend" : "Activate"}</button>
+              </td>
+            </tr>`).join("")}</tbody>
+        </table></div>`;
+        box.querySelectorAll(".usr-st").forEach(btn => btn.addEventListener("click", async () => {
+          await api.patch(`/admin/users/${btn.dataset.uid}/status`, { accountStatus: btn.dataset.st });
+          showToast("User status updated", "success");
+          loadTab("users");
+        }));
+      } else if (tab === "orders") {
+        const orders = await api.get("/admin/orders");
+        box.innerHTML = `<div class="table-wrap"><table class="data-table">
+          <thead><tr><th>Order</th><th>Restaurant</th><th>Customer</th><th>Status</th><th>Total</th></tr></thead>
+          <tbody>${orders.slice(0, 60).map(o => `
+            <tr>
+              <td>${escapeHtml(o.orderNumber)}</td>
+              <td>${escapeHtml(o.restaurantName)}</td>
+              <td>${escapeHtml(o.customerName)}</td>
+              <td>${escapeHtml(o.status)}</td>
+              <td>${formatCurrency(o.total)}</td>
+            </tr>`).join("")}</tbody>
+        </table></div>`;
+      } else if (tab === "payments") {
+        const [payments, refunds] = await Promise.all([api.get("/admin/payments"), api.get("/admin/refunds")]);
+        box.innerHTML = `
+          <h3>Payments (${payments.length})</h3>
+          <div class="table-wrap mb-2"><table class="data-table">
+            <thead><tr><th>ID</th><th>Order</th><th>Gateway</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody>${payments.slice(0, 40).map(p => `
+              <tr>
+                <td class="small">${escapeHtml(p.id)}</td>
+                <td class="small">${escapeHtml(p.orderId)}</td>
+                <td>${escapeHtml(p.gateway)} ${p.demoTransaction ? "(Demo)" : ""}</td>
+                <td>${formatCurrency(p.amount)}</td>
+                <td>${escapeHtml(p.status)}</td>
+                <td>${p.status === "SUCCESS" ? `<button class="btn btn-sm btn-outline ref-btn" data-id="${escapeHtml(p.id)}" data-amt="${p.amount}">Refund</button>` : ""}</td>
+              </tr>`).join("")}</tbody>
+          </table></div>
+          <h3>Refunds (${refunds.length})</h3>
+          ${refunds.map(r => `<div class="small" style="padding:0.4rem 0;border-bottom:1px solid var(--border);">${escapeHtml(r.id)} • ${formatCurrency(r.amount)} • ${escapeHtml(r.reason)} (${escapeHtml(r.status)})</div>`).join("") || `<p class="small muted">No refunds processed.</p>`}
+        `;
+        box.querySelectorAll(".ref-btn").forEach(b => b.addEventListener("click", async () => {
+          const reason = prompt("Refund reason:");
+          if (!reason) return;
+          await api.post("/refunds", { paymentId: b.dataset.id, amount: Number(b.dataset.amt), reason });
+          showToast("Refund processed", "success");
+          loadTab("payments");
+        }));
+      } else if (tab === "support") {
+        const tickets = await api.get("/admin/support/tickets");
+        box.innerHTML = tickets.map(t => `
+          <div style="border-bottom:1px solid var(--border);padding:0.75rem 0;">
+            <div class="flex-between"><strong>${escapeHtml(t.subject)}</strong><span class="badge badge-amber">${escapeHtml(t.status)}</span></div>
+            <p class="small muted">${escapeHtml(t.createdByName)} • ${escapeHtml(t.category)}</p>
+            <p class="small">${escapeHtml(t.description)}</p>
+            <form class="adm-rep flex-row" data-id="${escapeHtml(t.id)}">
+              <input class="form-control" style="flex:1;" placeholder="Admin reply..." required>
+              <select class="form-control" style="max-width:170px;"><option value="IN_PROGRESS">IN_PROGRESS</option><option value="RESOLVED">RESOLVED</option><option value="CLOSED">CLOSED</option></select>
+              <button type="submit" class="btn btn-sm btn-primary">Reply</button>
+            </form>
+          </div>`).join("") || `<p class="small muted">No support tickets.</p>`;
+        box.querySelectorAll(".adm-rep").forEach(f => f.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          await api.post(`/support/tickets/${f.dataset.id}/reply`, {
+            message: f.querySelector("input").value.trim(),
+            status: f.querySelector("select").value
+          });
+          showToast("Ticket updated", "success");
+          loadTab("support");
+        }));
+      } else if (tab === "categories") {
+        const [cats, settings] = await Promise.all([api.get("/public/categories"), api.get("/admin/settings")]);
+        box.innerHTML = `
+          <h3>Platform Cuisine Categories</h3>
+          <form id="pCatForm" class="flex-row mb-2">
+            <input id="pcName" class="form-control" style="max-width:240px;" placeholder="Category name" required>
+            <input id="pcOrder" class="form-control" style="max-width:100px;" type="number" value="1">
+            <button type="submit" class="btn btn-sm btn-primary">Add Category</button>
+          </form>
+          <div class="flex-row mb-2">${cats.map(c => `<span class="badge badge-gray">${escapeHtml(c.name)} <button class="del-pc" data-id="${escapeHtml(c.id)}" style="border:none;background:none;cursor:pointer;">✕</button></span>`).join("")}</div>
+          <h3>Global Platform Settings</h3>
+          <form id="pSetForm" class="form-row">
+            <div class="form-group"><label>Tax %</label><input id="psTax" class="form-control" type="number" step="0.1" value="${settings.taxRatePercent}"></div>
+            <div class="form-group"><label>Default Delivery Fee</label><input id="psDel" class="form-control" type="number" value="${settings.defaultDeliveryFee}"></div>
+            <div class="form-group"><label>Default Packaging Fee</label><input id="psPkg" class="form-control" type="number" value="${settings.defaultPackagingFee}"></div>
+            <div class="form-group" style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-sm btn-primary">Save Settings</button></div>
+          </form>
+        `;
+        document.getElementById("pCatForm").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          await api.post("/admin/categories", { name: document.getElementById("pcName").value.trim(), displayOrder: Number(document.getElementById("pcOrder").value || 1), active: true });
+          loadTab("categories");
+        });
+        box.querySelectorAll(".del-pc").forEach(b => b.addEventListener("click", async () => {
+          await api.del(`/admin/categories/${b.dataset.id}`);
+          loadTab("categories");
+        }));
+        document.getElementById("pSetForm").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          await api.put("/admin/settings", {
+            ...settings,
+            taxRatePercent: Number(document.getElementById("psTax").value),
+            defaultDeliveryFee: Number(document.getElementById("psDel").value),
+            defaultPackagingFee: Number(document.getElementById("psPkg").value)
+          });
+          showToast("Platform settings saved", "success");
+        });
+      } else if (tab === "audit") {
+        const logs = await api.get("/admin/audit-logs?limit=100");
+        box.innerHTML = `<div class="table-wrap"><table class="data-table">
+          <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Entity</th></tr></thead>
+          <tbody>${logs.map(l => `
+            <tr>
+              <td class="small">${formatDate(l.timestamp)}</td>
+              <td class="small">${escapeHtml(l.actorEmail || l.actorUid)}</td>
+              <td><strong>${escapeHtml(l.action)}</strong></td>
+              <td class="small">${escapeHtml(l.entityType)}: ${escapeHtml(l.entityId)}</td>
+            </tr>`).join("")}</tbody>
+        </table></div>`;
+      }
+    }
+
+    document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => loadTab(b.dataset.tab)));
+
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      allowedRoles: ["PLATFORM_ADMIN"],
+      onReady: (s) => {
+        if (!s) return;
+        loadAdminKpis();
+        loadTab("restaurants");
+      }
+    });
+  </script>
+</body>
+</html>

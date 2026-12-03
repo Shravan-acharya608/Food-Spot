@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FoodSpot — Discover Great Restaurants, Order Online &amp; Reserve Tables</title>
+  <meta name="description" content="FoodSpot connects food lovers with approved local restaurants for delivery, takeaway, table reservations, and contactless QR dine-in ordering.">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+
+  <section class="hero">
+    <div class="container hero-grid">
+      <div>
+        <span class="badge badge-red">Multi-Restaurant Ordering &amp; Table QR Dining</span>
+        <h1>Fresh meals from local kitchens, delivered or ready at your table.</h1>
+        <p class="muted">Discover verified restaurants, customize every dish, track live kitchen preparation, reserve tables, or scan a table QR to order directly.</p>
+        <form id="heroSearchForm" class="hero-search mt-2">
+          <input id="heroQuery" type="search" placeholder="Search restaurants, dishes, or cuisines..." aria-label="Search restaurants or dishes">
+          <input id="heroLocation" type="text" placeholder="City or area..." aria-label="Location">
+          <button type="submit" class="btn btn-primary">Find Food</button>
+        </form>
+        <div class="flex-row mt-2">
+          <a href="restaurants.html?openNow=true" class="btn btn-sm btn-secondary">Open Now</a>
+          <a href="restaurants.html?vegOnly=true" class="btn btn-sm btn-outline">Pure Veg</a>
+          <a href="restaurants.html?deliveryAvailable=true" class="btn btn-sm btn-outline">Fast Delivery</a>
+          <a href="restaurant-registration.html" class="btn btn-sm btn-outline">Partner Your Restaurant</a>
+        </div>
+      </div>
+      <div>
+        <img class="hero-image" src="https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1000&q=80" alt="Assorted freshly prepared restaurant dishes" onerror="this.src='https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80'">
+      </div>
+    </div>
+  </section>
+
+  <main class="container">
+    <section class="section">
+      <div class="section-header">
+        <h2>Popular Cuisines</h2>
+        <a href="restaurants.html" class="small">Explore all →</a>
+      </div>
+      <div id="cuisinesGrid" class="grid grid-4"></div>
+    </section>
+
+    <section class="section">
+      <div class="section-header">
+        <h2>Featured &amp; Trending Restaurants</h2>
+        <a href="restaurants.html?sortBy=popularity" class="small">View all restaurants →</a>
+      </div>
+      <div id="featuredRestaurantsGrid" class="grid grid-3"></div>
+    </section>
+
+    <section class="section">
+      <div class="section-header">
+        <h2>Popular Food Items</h2>
+      </div>
+      <div id="popularItemsGrid" class="grid grid-3"></div>
+    </section>
+
+    <section class="section">
+      <div class="section-header">
+        <h2>Special Offers &amp; Active Coupons</h2>
+      </div>
+      <div id="offersGrid" class="grid grid-3"></div>
+    </section>
+
+    <section class="section">
+      <div class="section-header">
+        <h2>How FoodSpot Works</h2>
+      </div>
+      <div class="grid grid-3">
+        <article class="card">
+          <h3>1. Discover &amp; Customize</h3>
+          <p class="muted small">Search approved restaurants by cuisine, location, dietary preference, or dish and customize portion sizes, spice levels, and add-ons.</p>
+        </article>
+        <article class="card">
+          <h3>2. Delivery, Takeaway or Table QR</h3>
+          <p class="muted small">Order to your doorstep, schedule self-pickup, book a table in advance, or scan a table QR for instant multi-round dine-in ordering.</p>
+        </article>
+        <article class="card">
+          <h3>3. Live Kitchen &amp; OTP Delivery</h3>
+          <p class="muted small">Track every status transition from kitchen preparation to OTP-verified delivery, download tax invoices, and share verified reviews.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="card" style="background:var(--secondary);">
+        <div class="flex-between">
+          <div>
+            <h2 style="margin:0 0 0.4rem;">Why Customers &amp; Restaurants Choose FoodSpot</h2>
+            <p class="muted" style="margin:0;">Server-verified totals, real inventory &amp; kitchen sync, printable QR posters, and transparent analytics.</p>
+          </div>
+          <div class="flex-row">
+            <a href="register.html" class="btn btn-primary">Create Free Account</a>
+            <a href="restaurant-registration.html" class="btn btn-outline">Register Restaurant</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer id="appFooter"></footer>
+
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { escapeHtml, formatCurrency, imgWithFallback, renderLoading, renderEmpty, renderError } from "./js/ui.js";
+
+    initSessionObserver("home");
+
+    document.getElementById("heroSearchForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = document.getElementById("heroQuery").value.trim();
+      const loc = document.getElementById("heroLocation").value.trim();
+      const params = new URLSearchParams();
+      if (q) params.set("query", q);
+      if (loc) params.set("location", loc);
+      window.location.href = `restaurants.html?${params.toString()}`;
+    });
+
+    const DEFAULT_CUISINES = ["North Indian", "South Indian", "Italian", "Chinese", "Biryani", "Burgers", "Healthy", "Desserts"];
+
+    async function loadHomepage() {
+      const cuisinesEl = document.getElementById("cuisinesGrid");
+      const restEl = document.getElementById("featuredRestaurantsGrid");
+      const itemsEl = document.getElementById("popularItemsGrid");
+      const offersEl = document.getElementById("offersGrid");
+
+      renderLoading(restEl, "Loading featured restaurants...");
+      renderLoading(itemsEl, "Loading popular dishes...");
+      renderLoading(offersEl, "Loading active offers...");
+
+      try {
+        const [cats, discovery, offers] = await Promise.all([
+          api.get("/public/categories").catch(() => []),
+          api.get("/restaurants?sortBy=popularity&size=6"),
+          api.get("/public/offers").catch(() => [])
+        ]);
+
+        const cuisineList = cats && cats.length > 0 ? cats.map(c => c.name) : DEFAULT_CUISINES;
+        cuisinesEl.innerHTML = cuisineList.slice(0, 8).map(name => `
+          <a href="restaurants.html?cuisine=${encodeURIComponent(name)}" class="card" style="text-align:center;font-weight:700;color:var(--text);">
+            ${escapeHtml(name)}
+          </a>
+        `).join("");
+
+        const restaurants = discovery?.items || [];
+        if (restaurants.length === 0) {
+          renderEmpty(restEl, "No approved restaurants yet", "Restaurants appear here once registered and approved by an admin.",
+            `<a href="restaurant-registration.html" class="btn btn-primary mt-1">Register First Restaurant</a>`);
+          renderEmpty(itemsEl, "No dishes available yet", "Menu items from approved restaurants will be showcased here.");
+        } else {
+          restEl.innerHTML = restaurants.map(({ restaurant, acceptingOrders }) => {
+            const img = imgWithFallback(restaurant.coverImageUrl, "restaurantCover");
+            return `
+              <article class="card restaurant-card">
+                <img class="restaurant-card-img" src="${escapeHtml(img.src)}" alt="${escapeHtml(restaurant.name)}" onerror="this.src='${escapeHtml(img.fallback)}'">
+                <div class="restaurant-card-body">
+                  <div class="flex-between">
+                    <h3 style="margin:0;font-size:1.1rem;">${escapeHtml(restaurant.name)}</h3>
+                    <span class="badge ${acceptingOrders ? "badge-green" : "badge-gray"}">${acceptingOrders ? "Open" : "Closed"}</span>
+                  </div>
+                  <p class="small muted" style="margin:0;">${escapeHtml((restaurant.cuisineTypes || []).join(", "))}</p>
+                  <p class="small muted" style="margin:0;">★ ${restaurant.rating || "New"} • ${restaurant.deliverySettings?.estimatedPreparationMinutes || 25} mins • ${escapeHtml(restaurant.priceTier || "$$")}</p>
+                  <div class="mt-1">
+                    <a href="restaurant-details.html?id=${encodeURIComponent(restaurant.id)}" class="btn btn-sm btn-primary">View Menu</a>
+                  </div>
+                </div>
+              </article>`;
+          }).join("");
+
+          // Load popular items from top restaurants
+          const menuResults = await Promise.all(
+            restaurants.slice(0, 3).map(x => api.get(`/restaurants/${x.restaurant.id}/menu`).then(m => ({ restaurant: x.restaurant, items: m.items || [] })).catch(() => null))
+          );
+          const popularDishes = [];
+          menuResults.filter(Boolean).forEach(({ restaurant, items }) => {
+            items.filter(i => i.availability === "AVAILABLE").slice(0, 2).forEach(item => {
+              popularDishes.push({ restaurant, item });
+            });
+          });
+          if (popularDishes.length === 0) {
+            renderEmpty(itemsEl, "No dishes published yet", "Add menu items inside the Owner Dashboard.");
+          } else {
+            itemsEl.innerHTML = popularDishes.slice(0, 6).map(({ restaurant, item }) => {
+              const img = imgWithFallback(item.imageUrl, "food");
+              return `
+                <article class="card restaurant-card">
+                  <img class="restaurant-card-img" src="${escapeHtml(img.src)}" alt="${escapeHtml(item.name)}" onerror="this.src='${escapeHtml(img.fallback)}'">
+                  <div class="restaurant-card-body">
+                    <div class="flex-between">
+                      <span class="veg-dot ${item.foodType === "NON_VEG" ? "non-veg" : ""}"></span>
+                      <strong>${formatCurrency(item.price)}</strong>
+                    </div>
+                    <h3 style="margin:0;font-size:1.05rem;">${escapeHtml(item.name)}</h3>
+                    <p class="small muted" style="margin:0;">${escapeHtml(restaurant.name)}</p>
+                    <a href="restaurant-details.html?id=${encodeURIComponent(restaurant.id)}" class="btn btn-sm btn-secondary mt-1">Order Now</a>
+                  </div>
+                </article>`;
+            }).join("");
+          }
+        }
+
+        if (!offers || offers.length === 0) {
+          renderEmpty(offersEl, "No active promo codes right now", "Restaurant owners can publish percentage or fixed coupons from their dashboard.");
+        } else {
+          offersEl.innerHTML = offers.slice(0, 6).map(c => `
+            <article class="card">
+              <div class="flex-between">
+                <span class="badge badge-amber">${escapeHtml(c.code)}</span>
+                <strong>${c.discountType === "PERCENTAGE" ? `${c.discountValue}% OFF` : `${formatCurrency(c.discountValue)} OFF`}</strong>
+              </div>
+              <p class="small mt-1">${escapeHtml(c.description || "Valid on eligible orders")}</p>
+              <p class="small muted" style="margin:0;">Min order: ${formatCurrency(c.minimumOrder || 0)}</p>
+            </article>
+          `).join("");
+        }
+      } catch (err) {
+        renderError(restEl, err.message, loadHomepage);
+        renderEmpty(itemsEl, "Unavailable", "Start the FoodSpot Spring Boot backend to load live dishes.");
+        renderEmpty(offersEl, "Unavailable", "");
+      }
+    }
+
+    loadHomepage();
+  </script>
+</body>
+</html>

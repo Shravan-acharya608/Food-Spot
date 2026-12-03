@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Invoices — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <div class="dashboard-layout">
+    <aside id="ownerSidebar"></aside>
+    <main class="dashboard-main">
+      <div class="flex-between mb-2">
+        <h1 style="margin:0;">Billing &amp; Invoices</h1>
+        <select id="restSelector" class="form-control" style="max-width:260px;"></select>
+      </div>
+      <div id="invoicesBox"></div>
+    </main>
+  </div>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api, triggerAuthenticatedDownload } from "./js/api.js";
+    import { loadManagedRestaurants } from "./js/owner-context.js";
+    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, formatCurrency, formatDate, renderLoading, renderEmpty } from "./js/ui.js";
+
+    renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "invoices.html");
+
+    async function loadInvoices(restaurant) {
+      const box = document.getElementById("invoicesBox");
+      if (!restaurant) { renderEmpty(box, "No restaurant selected"); return; }
+      renderLoading(box, "Loading invoices...");
+      const orders = await api.get(`/restaurant/invoices?restaurantId=${encodeURIComponent(restaurant.id)}`);
+      if (!orders.length) { renderEmpty(box, "No invoices yet"); return; }
+      box.innerHTML = `<div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Invoice No</th><th>Order No</th><th>Customer</th><th>Total</th><th>Payment</th><th>Date</th><th>PDF</th></tr></thead>
+        <tbody>${orders.map(o => `
+          <tr>
+            <td><strong>${escapeHtml(o.invoiceNumber)}</strong></td>
+            <td>${escapeHtml(o.orderNumber)}</td>
+            <td>${escapeHtml(o.customerName)}</td>
+            <td>${formatCurrency(o.total)}</td>
+            <td>${escapeHtml(o.paymentMethod)} (${escapeHtml(o.paymentStatus)})</td>
+            <td>${formatDate(o.createdAt)}</td>
+            <td><button class="btn btn-sm btn-primary dl-inv" data-id="${escapeHtml(o.id)}" data-num="${escapeHtml(o.orderNumber)}">Download</button></td>
+          </tr>`).join("")}</tbody>
+      </table></div>`;
+
+      box.querySelectorAll(".dl-inv").forEach(btn => {
+        btn.addEventListener("click", () => triggerAuthenticatedDownload(`/orders/${btn.dataset.id}/invoice`, `invoice-${btn.dataset.num}.pdf`));
+      });
+    }
+
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      allowedRoles: ["RESTAURANT_OWNER", "RESTAURANT_MANAGER"],
+      onReady: (s) => { if (s) loadManagedRestaurants("restSelector", loadInvoices); }
+    });
+  </script>
+</body>
+</html>

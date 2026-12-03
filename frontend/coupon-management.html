@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Coupon Management — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <div class="dashboard-layout">
+    <aside id="ownerSidebar"></aside>
+    <main class="dashboard-main">
+      <div class="flex-between mb-2">
+        <h1 style="margin:0;">Coupons &amp; Offers</h1>
+        <select id="restSelector" class="form-control" style="max-width:260px;"></select>
+      </div>
+      <section class="card mb-2">
+        <h3 style="margin-top:0;">Create Coupon</h3>
+        <form id="couponForm">
+          <div class="form-row">
+            <div class="form-group"><label>Code *</label><input id="cpCode" class="form-control" placeholder="WELCOME20" required></div>
+            <div class="form-group"><label>Type</label><select id="cpType" class="form-control"><option value="PERCENTAGE">PERCENTAGE</option><option value="FIXED">FIXED</option></select></div>
+            <div class="form-group"><label>Value *</label><input id="cpVal" class="form-control" type="number" step="0.01" min="1" required></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Min Order (INR)</label><input id="cpMin" class="form-control" type="number" min="0" value="199"></div>
+            <div class="form-group"><label>Max Discount (INR)</label><input id="cpMax" class="form-control" type="number" min="0" value="150"></div>
+            <div class="form-group"><label>Total Usage Limit</label><input id="cpLimit" class="form-control" type="number" min="1" value="100"></div>
+            <div class="form-group"><label>Per-Customer Limit</label><input id="cpPerCust" class="form-control" type="number" min="1" value="1"></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Description</label><input id="cpDesc" class="form-control" placeholder="20% off on orders above ₹199"></div>
+            <div class="form-group"><label>Expiry Date</label><input id="cpExpiry" class="form-control" type="date"></div>
+          </div>
+          <label class="small" style="display:block;margin-bottom:0.85rem;"><input id="cpFirst" type="checkbox"> First-order customers only</label>
+          <button type="submit" class="btn btn-primary btn-sm">Create Coupon</button>
+        </form>
+      </section>
+      <section class="card">
+        <h3 style="margin-top:0;">Restaurant Coupons</h3>
+        <div id="couponsBox"></div>
+      </section>
+    </main>
+  </div>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { loadManagedRestaurants } from "./js/owner-context.js";
+    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, formatCurrency, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+
+    renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "coupon-management.html");
+    let activeRest = null;
+
+    async function loadCoupons(restaurant) {
+      activeRest = restaurant;
+      const box = document.getElementById("couponsBox");
+      if (!restaurant) { renderEmpty(box, "No restaurant selected"); return; }
+      renderLoading(box, "Loading coupons...");
+      const list = await api.get(`/owner/restaurants/${restaurant.id}/coupons`);
+      if (!list.length) { renderEmpty(box, "No coupons created yet"); return; }
+      box.innerHTML = `<div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Code</th><th>Discount</th><th>Min Order</th><th>Used</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>${list.map(c => `
+          <tr>
+            <td><strong>${escapeHtml(c.code)}</strong><div class="small muted">${escapeHtml(c.description || "")}</div></td>
+            <td>${c.discountType === "PERCENTAGE" ? `${c.discountValue}%` : formatCurrency(c.discountValue)}</td>
+            <td>${formatCurrency(c.minimumOrder)}</td>
+            <td>${c.usedCount} / ${c.usageLimit}</td>
+            <td><span class="badge ${c.active ? "badge-green" : "badge-gray"}">${c.active ? "Active" : "Inactive"}</span></td>
+            <td><button class="btn btn-sm btn-danger del-cp-btn" data-id="${escapeHtml(c.id)}">Delete</button></td>
+          </tr>`).join("")}</tbody>
+      </table></div>`;
+
+      box.querySelectorAll(".del-cp-btn").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          await api.del(`/owner/restaurants/${activeRest.id}/coupons/${btn.dataset.id}`);
+          showToast("Coupon deleted", "success");
+          loadCoupons(activeRest);
+        });
+      });
+    }
+
+    document.getElementById("couponForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!activeRest) return;
+      const expStr = document.getElementById("cpExpiry").value;
+      const expiryDate = expStr ? new Date(expStr + "T23:59:59").getTime() : 0;
+      await api.post(`/owner/restaurants/${activeRest.id}/coupons`, {
+        code: document.getElementById("cpCode").value.trim(),
+        discountType: document.getElementById("cpType").value,
+        discountValue: Number(document.getElementById("cpVal").value),
+        minimumOrder: Number(document.getElementById("cpMin").value || 0),
+        maximumDiscount: Number(document.getElementById("cpMax").value || 0),
+        usageLimit: Number(document.getElementById("cpLimit").value || 100),
+        perCustomerLimit: Number(document.getElementById("cpPerCust").value || 1),
+        description: document.getElementById("cpDesc").value.trim(),
+        firstOrderOnly: document.getElementById("cpFirst").checked,
+        expiryDate,
+        active: true
+      });
+      showToast("Coupon created!", "success");
+      e.target.reset();
+      loadCoupons(activeRest);
+    });
+
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      allowedRoles: ["RESTAURANT_OWNER", "RESTAURANT_MANAGER"],
+      onReady: (s) => { if (s) loadManagedRestaurants("restSelector", loadCoupons); }
+    });
+  </script>
+</body>
+</html>

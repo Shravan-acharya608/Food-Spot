@@ -1,0 +1,43 @@
+server:
+  port: ${PORT:8080}
+  error:
+    include-message: never
+    include-stacktrace: never
+
+spring:
+  application:
+    name: foodspot-backend
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+foodspot:
+  firebase-project-id: ${FIREBASE_PROJECT_ID:}
+  firebase-service-account-path: ${FIREBASE_SERVICE_ACCOUNT_PATH:}
+  firebase-service-account-json: ${FIREBASE_SERVICE_ACCOUNT_JSON:}
+  firebase-database-url: ${FIREBASE_DATABASE_URL:}
+  frontend-origin: ${FRONTEND_ORIGIN:http://localhost:5000,http://localhost:5500,http://127.0.0.1:5000,http://127.0.0.1:5500,https://food-spot.web.app,https://foodspot-66ebe.web.app}
+  backend-public-url: ${BACKEND_PUBLIC_URL:http://localhost:8080}
+  frontend-public-url: ${FRONTEND_PUBLIC_URL:http://localhost:5000}
+  initial-admin-email: ${INITIAL_ADMIN_EMAIL:}
+  initial-admin-uid: ${INITIAL_ADMIN_UID:}
+  payment-provider: ${PAYMENT_PROVIDER:DEMO}
+  razorpay-key-id: ${PAYMENT_GATEWAY_KEY_ID:}
+  razorpay-key-secret: ${PAYMENT_GATEWAY_KEY_SECRET:}
+  razorpay-webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
+  demo-payment-enabled: ${DEMO_PAYMENT_ENABLED:true}
+  email-api-key: ${EMAIL_API_KEY:}
+  email-api-url: ${EMAIL_API_URL:}
+  email-from: ${EMAIL_FROM:noreply@foodspot.example.com}
+  maps-api-key: ${MAPS_API_KEY:}
+  phone-otp-enabled: ${PHONE_OTP_ENABLED:false}
+  rate-limit-per-minute: ${RATE_LIMIT_PER_MINUTE:60}
+  qr-hmac-secret: ${QR_HMAC_SECRET:change-me-in-production-32-chars-min}
+  tax-rate-percent: ${TAX_RATE_PERCENT:5.0}
+  default-packaging-fee: ${DEFAULT_PACKAGING_FEE:15.0}
+  default-delivery-fee: ${DEFAULT_DELIVERY_FEE:35.0}
+
+logging:
+  level:
+    com.foodspot: INFO
+    org.springframework.security: WARN

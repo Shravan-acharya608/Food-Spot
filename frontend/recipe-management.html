@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Recipe Management — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <div class="dashboard-layout">
+    <aside id="ownerSidebar"></aside>
+    <main class="dashboard-main">
+      <div class="flex-between mb-2">
+        <h1 style="margin:0;">Recipe &amp; Auto-Deduction Mapping</h1>
+        <select id="restSelector" class="form-control" style="max-width:260px;"></select>
+      </div>
+      <section class="card mb-2">
+        <h3 style="margin-top:0;">Link Menu Item to Ingredients</h3>
+        <p class="small muted">When an order is confirmed, FoodSpot atomically deducts mapped ingredient quantities once per order.</p>
+        <form id="recipeForm">
+          <div class="form-row">
+            <div class="form-group"><label>Menu Item *</label><select id="rMenuItem" class="form-control" required></select></div>
+            <div class="form-group"><label>Ingredient *</label><select id="rIng" class="form-control" required></select></div>
+            <div class="form-group"><label>Quantity Per Dish *</label><input id="rQty" class="form-control" type="number" step="0.01" min="0.01" required></div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">Save Recipe Mapping</button>
+        </form>
+      </section>
+      <section class="card">
+        <h3 style="margin-top:0;">Configured Recipes</h3>
+        <div id="recipesList"></div>
+      </section>
+    </main>
+  </div>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { loadManagedRestaurants } from "./js/owner-context.js";
+    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+
+    renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "recipe-management.html");
+    let activeRest = null;
+    let ingredients = [];
+
+    async function loadRecipes(restaurant) {
+      activeRest = restaurant;
+      const box = document.getElementById("recipesList");
+      if (!restaurant) { renderEmpty(box, "No restaurant selected"); return; }
+      renderLoading(box, "Loading recipes...");
+      const [menu, ings, recipes] = await Promise.all([
+        api.get(`/restaurants/${restaurant.id}/menu/manage`),
+        api.get(`/restaurant/inventory?restaurantId=${encodeURIComponent(restaurant.id)}`),
+        api.get(`/restaurant/recipes?restaurantId=${encodeURIComponent(restaurant.id)}`)
+      ]);
+      ingredients = ings;
+      document.getElementById("rMenuItem").innerHTML = (menu.items || []).map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`).join("");
+      document.getElementById("rIng").innerHTML = ings.map(i => `<option value="${escapeHtml(i.id)}">${escapeHtml(i.name)} (${escapeHtml(i.unit)})</option>`).join("");
+
+      if (!recipes.length) { renderEmpty(box, "No recipes mapped yet"); return; }
+      box.innerHTML = recipes.map(r => `
+        <div style="border-bottom:1px solid var(--border);padding:0.65rem 0;">
+          <strong>${escapeHtml(r.menuItemName)}</strong>
+          <div class="small muted">${(r.ingredients || []).map(ri => `${escapeHtml(ri.ingredientName)}: ${ri.quantityPerUnit} ${escapeHtml(ri.unit)}`).join(" • ")}</div>
+        </div>
+      `).join("");
+    }
+
+    document.getElementById("recipeForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!activeRest) return;
+      const ing = ingredients.find(i => i.id === document.getElementById("rIng").value);
+      if (!ing) return;
+      await api.post("/restaurant/recipes", {
+        restaurantId: activeRest.id,
+        menuItemId: document.getElementById("rMenuItem").value,
+        ingredients: [{
+          ingredientId: ing.id,
+          ingredientName: ing.name,
+          unit: ing.unit,
+          quantityPerUnit: Number(document.getElementById("rQty").value)
+        }]
+      });
+      showToast("Recipe saved!", "success");
+      loadRecipes(activeRest);
+    });
+
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      allowedRoles: ["RESTAURANT_OWNER", "RESTAURANT_MANAGER"],
+      onReady: (s) => { if (s) loadManagedRestaurants("restSelector", loadRecipes); }
+    });
+  </script>
+</body>
+</html>

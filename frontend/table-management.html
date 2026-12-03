@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Table Management — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <div class="dashboard-layout">
+    <aside id="ownerSidebar"></aside>
+    <main class="dashboard-main">
+      <div class="flex-between mb-2">
+        <h1 style="margin:0;">Table Management</h1>
+        <select id="restSelector" class="form-control" style="max-width:260px;"></select>
+      </div>
+      <section class="card mb-2">
+        <h3 style="margin-top:0;">Add Table</h3>
+        <form id="tableForm" class="form-row">
+          <div class="form-group"><label>Table Number *</label><input id="tNum" class="form-control" placeholder="T01" required></div>
+          <div class="form-group"><label>Capacity *</label><input id="tCap" class="form-control" type="number" min="1" value="4" required></div>
+          <div class="form-group"><label>Section</label><input id="tSec" class="form-control" value="Main Hall"></div>
+          <div class="form-group" style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-primary">Add Table</button></div>
+        </form>
+      </section>
+      <div id="tablesGrid" class="grid grid-3"></div>
+    </main>
+  </div>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { loadManagedRestaurants } from "./js/owner-context.js";
+    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+
+    renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "table-management.html");
+    let activeRest = null;
+
+    async function loadTables(restaurant) {
+      activeRest = restaurant;
+      const box = document.getElementById("tablesGrid");
+      if (!restaurant) { renderEmpty(box, "No restaurant selected"); return; }
+      renderLoading(box, "Loading tables...");
+      const tables = await api.get(`/owner/restaurants/${restaurant.id}/tables`);
+      if (!tables.length) {
+        renderEmpty(box, "No tables added yet", "Add tables to accept reservations and generate table QR codes.");
+        return;
+      }
+      box.innerHTML = tables.map(t => `
+        <article class="card">
+          <div class="flex-between">
+            <h3 style="margin:0;">Table ${escapeHtml(t.tableNumber)}</h3>
+            <span class="badge badge-green">${escapeHtml(t.status)}</span>
+          </div>
+          <p class="small muted">${escapeHtml(t.section)} • Capacity: ${t.capacity} guests</p>
+          <div class="form-group">
+            <label class="small">Update Status</label>
+            <select class="form-control t-status-sel" data-id="${escapeHtml(t.id)}">
+              ${["AVAILABLE", "RESERVED", "OCCUPIED", "CLEANING", "UNAVAILABLE"].map(st => `<option value="${st}" ${t.status === st ? "selected" : ""}>${st}</option>`).join("")}
+            </select>
+          </div>
+          <div class="flex-row">
+            <a href="qr-management.html" class="btn btn-sm btn-outline">Manage QR</a>
+            <button class="btn btn-sm btn-danger del-tbl-btn" data-id="${escapeHtml(t.id)}">Delete</button>
+          </div>
+        </article>
+      `).join("");
+
+      box.querySelectorAll(".t-status-sel").forEach(sel => {
+        sel.addEventListener("change", async () => {
+          const tbl = tables.find(x => x.id === sel.dataset.id);
+          await api.put(`/owner/restaurants/${activeRest.id}/tables/${tbl.id}`, { ...tbl, status: sel.value });
+          showToast("Table status updated", "success");
+        });
+      });
+
+      box.querySelectorAll(".del-tbl-btn").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          if (!confirm("Delete table?")) return;
+          await api.del(`/owner/restaurants/${activeRest.id}/tables/${btn.dataset.id}`);
+          showToast("Table deleted", "success");
+          loadTables(activeRest);
+        });
+      });
+    }
+
+    document.getElementById("tableForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!activeRest) return;
+      await api.post(`/owner/restaurants/${activeRest.id}/tables`, {
+        tableNumber: document.getElementById("tNum").value.trim(),
+        capacity: Number(document.getElementById("tCap").value),
+        section: document.getElementById("tSec").value.trim(),
+        status: "AVAILABLE",
+        active: true
+      });
+      showToast("Table added!", "success");
+      e.target.reset();
+      loadTables(activeRest);
+    });
+
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      allowedRoles: ["RESTAURANT_OWNER", "RESTAURANT_MANAGER"],
+      onReady: (s) => { if (s) loadManagedRestaurants("restSelector", loadTables); }
+    });
+  </script>
+</body>
+</html>

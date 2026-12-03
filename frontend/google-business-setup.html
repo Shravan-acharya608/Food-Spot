@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Get Your Restaurant on Google — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <div class="dashboard-layout">
+    <aside id="ownerSidebar"></aside>
+    <main class="dashboard-main">
+      <div class="flex-between mb-2">
+        <h1 style="margin:0;">Get Your Restaurant on Google</h1>
+        <select id="restSelector" class="form-control" style="max-width:260px;"></select>
+      </div>
+      <div id="gbpBox"></div>
+    </main>
+  </div>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { CONFIG } from "./js/config.js";
+    import { initSessionObserver } from "./js/auth.js";
+    import { api, triggerAuthenticatedDownload } from "./js/api.js";
+    import { loadManagedRestaurants } from "./js/owner-context.js";
+    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, renderEmpty, showToast } from "./js/ui.js";
+
+    renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "google-business-setup.html");
+
+    async function renderSetup(r) {
+      const box = document.getElementById("gbpBox");
+      if (!r) { renderEmpty(box, "No restaurant selected"); return; }
+
+      const qr = await api.get(`/owner/restaurants/${r.id}/qr`).catch(() => null);
+      const seoUrl = `${CONFIG.BACKEND_ORIGIN}/restaurant/${r.slug}`;
+      const orderUrl = qr?.targetUrl || `${window.location.origin}/public-order.html?slug=${r.slug}&source=google`;
+
+      box.innerHTML = `
+        <div class="card">
+          <div class="flex-between">
+            <h2 style="margin-top:0;">Google Business Profile Setup Assistant</h2>
+            <span class="badge ${r.googleBusinessSetupCompleted ? "badge-green" : "badge-amber"}">
+              ${r.googleBusinessSetupCompleted ? "Setup Completed" : "Action Needed"}
+            </span>
+          </div>
+          <p class="small muted">
+            FoodSpot gives your restaurant a search-engine-friendly public page with JSON-LD structured data and a permanent ordering URL.
+            <strong>Important:</strong> You must verify and manage your own Google Business Profile directly with Google — Google controls search ranking and when external ordering links are displayed.
+          </p>
+
+          <div class="form-group mt-2">
+            <label>Permanent FoodSpot Ordering URL</label>
+            <div class="flex-row">
+              <input id="gbpOrderUrl" class="form-control" style="flex:1;" value="${escapeHtml(orderUrl)}" readonly>
+              <button id="copyOrderUrlBtn" class="btn btn-sm btn-primary">Copy URL</button>
+              ${qr ? `<button id="dlGbpQrBtn" class="btn btn-sm btn-outline">Download QR PNG</button>` : ""}
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>Search-Engine Prerendered Page (JSON-LD &amp; Open Graph)</label>
+            <input class="form-control" value="${escapeHtml(seoUrl)}" readonly>
+          </div>
+
+          <h3>Step-by-Step Setup Instructions</h3>
+          <ol class="small">
+            <li>Sign in to your verified <strong>Google Business Profile</strong> at business.google.com.</li>
+            <li>Open <strong>Edit profile → Contact / Website</strong> or the <strong>Food ordering</strong> section.</li>
+            <li>Paste your permanent FoodSpot ordering URL above and save changes.</li>
+            <li>Wait for Google to review and index your updated link.</li>
+          </ol>
+
+          <button id="toggleGbpBtn" class="btn btn-accent mt-1">
+            ${r.googleBusinessSetupCompleted ? "Mark Setup as Incomplete" : "Mark Google Setup as Completed"}
+          </button>
+        </div>`;
+
+      document.getElementById("copyOrderUrlBtn").addEventListener("click", async () => {
+        await navigator.clipboard.writeText(orderUrl);
+        showToast("Ordering URL copied!", "success");
+      });
+      document.getElementById("dlGbpQrBtn")?.addEventListener("click", () =>
+        triggerAuthenticatedDownload(`/owner/restaurants/${r.id}/qr/${qr.token}/png`, `${r.slug}-qr.png`));
+      document.getElementById("toggleGbpBtn").addEventListener("click", async () => {
+        const updated = await api.post(`/owner/restaurants/${r.id}/google-business-setup`, {
+          completed: !r.googleBusinessSetupCompleted
+        });
+        showToast("Setup status saved!", "success");
+        renderSetup(updated);
+      });
+    }
+
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      allowedRoles: ["RESTAURANT_OWNER", "RESTAURANT_MANAGER"],
+      onReady: (s) => { if (s) loadManagedRestaurants("restSelector", renderSetup); }
+    });
+  </script>
+</body>
+</html>

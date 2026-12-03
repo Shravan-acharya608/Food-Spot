@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Create Account — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+
+  <main class="container section" style="max-width:520px;">
+    <div class="card">
+      <h1 style="margin-top:0;">Create your FoodSpot account</h1>
+      <p class="muted small">Order food, reserve tables, or onboard as a restaurant owner or delivery partner.</p>
+
+      <button id="googleRegBtn" type="button" class="btn btn-google mb-2">
+        <span>Continue with Google</span>
+      </button>
+
+      <div class="small muted" style="text-align:center;margin:0.85rem 0;">— or register with email —</div>
+
+      <form id="registerForm">
+        <div class="form-group">
+          <label for="regName">Full Name *</label>
+          <input id="regName" class="form-control" type="text" minlength="2" required>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="regEmail">Email Address *</label>
+            <input id="regEmail" class="form-control" type="email" required>
+          </div>
+          <div class="form-group">
+            <label for="regPhone">Mobile Number *</label>
+            <input id="regPhone" class="form-control" type="tel" pattern="^[+]?[0-9\s-]{7,18}$" placeholder="+91 9876543210" required>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="regRole">Account Type</label>
+          <select id="regRole" class="form-control">
+            <option value="CUSTOMER">Customer (Order Food &amp; Reserve Tables)</option>
+            <option value="RESTAURANT_OWNER">Restaurant Owner (Register &amp; Manage Restaurant)</option>
+            <option value="DELIVERY_PARTNER">Delivery Partner</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="regPassword">Password *</label>
+            <input id="regPassword" class="form-control" type="password" minlength="8" required>
+          </div>
+          <div class="form-group">
+            <label for="regConfirm">Confirm Password *</label>
+            <input id="regConfirm" class="form-control" type="password" minlength="8" required>
+          </div>
+        </div>
+        <p class="small muted">Password must be at least 8 characters and include letters and numbers.</p>
+        <div class="form-group">
+          <label class="small" style="font-weight:400;">
+            <input id="regTerms" type="checkbox" required> I accept the FoodSpot Terms of Service and Privacy Policy.
+          </label>
+        </div>
+        <button id="regSubmitBtn" type="submit" class="btn btn-primary" style="width:100%;">Create Account</button>
+      </form>
+      <p class="small muted mt-2" style="text-align:center;">Already have an account? <a href="login.html">Sign in</a></p>
+    </div>
+  </main>
+
+  <footer id="appFooter"></footer>
+
+  <script type="module">
+    import { initSessionObserver, registerWithEmail, loginWithGoogle, mapAuthError } from "./js/auth.js";
+    import { resolveDashboardLink, showToast } from "./js/ui.js";
+
+    initSessionObserver("register");
+
+    document.getElementById("registerForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fullName = document.getElementById("regName").value.trim();
+      const email = document.getElementById("regEmail").value.trim();
+      const phone = document.getElementById("regPhone").value.trim();
+      const password = document.getElementById("regPassword").value;
+      const confirm = document.getElementById("regConfirm").value;
+      const roleChoice = document.getElementById("regRole").value;
+
+      if (password !== confirm) {
+        showToast("Passwords do not match.", "error");
+        return;
+      }
+      if (!/(?=.*[A-Za-z])(?=.*\d).{8,}/.test(password)) {
+        showToast("Password must be at least 8 characters with letters and numbers.", "error");
+        return;
+      }
+
+      const btn = document.getElementById("regSubmitBtn");
+      btn.disabled = true;
+      try {
+        const session = await registerWithEmail({ fullName, email, phone, password, roleChoice });
+        showToast("Account created! Verification email sent.", "success");
+        window.location.href = resolveDashboardLink(session.profile?.roles || []);
+      } catch (err) {
+        showToast(mapAuthError(err), "error");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById("googleRegBtn").addEventListener("click", async () => {
+      try {
+        const session = await loginWithGoogle();
+        if (session) {
+          showToast("Signed in with Google!", "success");
+          window.location.href = resolveDashboardLink(session.profile?.roles || []);
+        }
+      } catch (err) {
+        showToast(mapAuthError(err), "error");
+      }
+    });
+  </script>
+</body>
+</html>

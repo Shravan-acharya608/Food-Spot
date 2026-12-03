@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Favourites — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <div class="dashboard-layout">
+    <aside id="customerSidebar"></aside>
+    <main class="dashboard-main">
+      <h1 style="margin-top:0;">My Favourite Restaurants &amp; Dishes</h1>
+      <div id="favsGrid" class="grid grid-3"></div>
+    </main>
+  </div>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { escapeHtml, imgWithFallback, renderSidebar, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+
+    renderSidebar("customerSidebar", [
+      { href: "customer-dashboard.html", label: "Overview", icon: "🏠" },
+      { href: "orders.html", label: "My Orders", icon: "🧾" },
+      { href: "reservations.html", label: "Reservations", icon: "📅" },
+      { href: "favourites.html", label: "Favourites", icon: "♥" }
+    ], "favourites.html");
+
+    async function load() {
+      const box = document.getElementById("favsGrid");
+      renderLoading(box, "Loading favourites...");
+      const list = await api.get("/me/favourites");
+      if (!list.length) {
+        renderEmpty(box, "No favourites saved", "Tap 'Save Favourite' on any restaurant page.");
+        return;
+      }
+      box.innerHTML = list.map(f => {
+        const img = imgWithFallback(f.imageUrl, "restaurantLogo");
+        return `
+          <article class="card restaurant-card">
+            <img class="restaurant-card-img" src="${escapeHtml(img.src)}" alt="${escapeHtml(f.restaurantName)}" onerror="this.src='${escapeHtml(img.fallback)}'">
+            <div class="restaurant-card-body">
+              <h3 style="margin:0;">${escapeHtml(f.menuItemName || f.restaurantName)}</h3>
+              <p class="small muted" style="margin:0;">${escapeHtml(f.restaurantName)}</p>
+              <div class="flex-row mt-1">
+                <a href="restaurant-details.html?id=${encodeURIComponent(f.restaurantId)}" class="btn btn-sm btn-primary">Open Menu</a>
+                <button class="btn btn-sm btn-outline rm-fav-btn" data-id="${escapeHtml(f.id)}">Remove</button>
+              </div>
+            </div>
+          </article>`;
+      }).join("");
+
+      box.querySelectorAll(".rm-fav-btn").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          await api.del(`/me/favourites/${encodeURIComponent(btn.dataset.id)}`);
+          showToast("Removed from favourites", "success");
+          load();
+        });
+      });
+    }
+
+    initSessionObserver("dashboard", { requireAuth: true, onReady: (s) => { if (s) load(); } });
+  </script>
+</body>
+</html>

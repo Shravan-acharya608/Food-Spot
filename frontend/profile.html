@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Profile — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <div class="dashboard-layout">
+    <aside id="customerSidebar"></aside>
+    <main class="dashboard-main">
+      <h1 style="margin-top:0;">Profile, Verification &amp; Payment History</h1>
+      <div class="grid grid-2">
+        <section class="card">
+          <h3 style="margin-top:0;">Personal Details</h3>
+          <form id="profileForm">
+            <div class="form-group"><label for="pName">Full Name</label><input id="pName" class="form-control" required></div>
+            <div class="form-group"><label for="pEmail">Email</label><input id="pEmail" class="form-control" disabled></div>
+            <div class="form-group">
+              <label for="pPhone">Mobile Number</label>
+              <input id="pPhone" class="form-control" type="tel" pattern="^[+]?[0-9\s-]{7,18}$">
+              <p id="phoneStatusText" class="small muted" style="margin:0.25rem 0 0;"></p>
+            </div>
+            <div class="form-group"><label for="pAvatar">Profile Image URL</label><input id="pAvatar" class="form-control" type="url" placeholder="https://..."></div>
+            <div class="form-group">
+              <label>Notification Preferences</label>
+              <label class="small" style="font-weight:400;"><input id="prefOrders" type="checkbox"> Order updates</label>
+              <label class="small" style="font-weight:400;margin-left:1rem;"><input id="prefReservations" type="checkbox"> Reservations</label>
+              <label class="small" style="font-weight:400;margin-left:1rem;"><input id="prefOffers" type="checkbox"> Special offers</label>
+            </div>
+            <div class="flex-between">
+              <button type="submit" class="btn btn-primary">Save Profile</button>
+              <button type="button" id="resendVerifyBtn" class="btn btn-sm btn-outline">Resend Email Verification</button>
+            </div>
+          </form>
+          <hr style="margin:1.25rem 0;border:none;border-top:1px solid var(--border);">
+          <button id="deactivateBtn" type="button" class="btn btn-sm btn-danger">Deactivate My Account</button>
+        </section>
+
+        <section class="card">
+          <h3 style="margin-top:0;">Payment History</h3>
+          <p class="small muted">FoodSpot never stores card numbers, CVVs, or UPI PINs.</p>
+          <div id="paymentHistoryBox"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver, resendVerificationEmail, logoutUser } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { escapeHtml, formatCurrency, formatDate, renderSidebar, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+
+    renderSidebar("customerSidebar", [
+      { href: "customer-dashboard.html", label: "Overview", icon: "🏠" },
+      { href: "orders.html", label: "My Orders", icon: "🧾" },
+      { href: "addresses.html", label: "Saved Addresses", icon: "📍" },
+      { href: "profile.html", label: "Profile & Payments", icon: "👤" },
+      { href: "favourites.html", label: "Favourites", icon: "♥" }
+    ], "profile.html");
+
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      onReady: async (session) => {
+        if (!session) return;
+        const p = session.profile;
+        document.getElementById("pName").value = p.fullName || "";
+        document.getElementById("pEmail").value = p.email || "";
+        document.getElementById("pPhone").value = p.phone || "";
+        document.getElementById("pAvatar").value = p.profileImageUrl || "";
+        document.getElementById("prefOrders").checked = p.notificationPreferences?.orders !== false;
+        document.getElementById("prefReservations").checked = p.notificationPreferences?.reservations !== false;
+        document.getElementById("prefOffers").checked = p.notificationPreferences?.offers !== false;
+        document.getElementById("phoneStatusText").textContent = p.phoneVerified
+          ? "Mobile verified via OTP"
+          : "Mobile not OTP-verified (SMS OTP verification is disabled by default on the Spark prototype).";
+
+        const payBox = document.getElementById("paymentHistoryBox");
+        renderLoading(payBox, "Loading payment history...");
+        const payments = await api.get("/me/payments").catch(() => []);
+        if (!payments.length) {
+          renderEmpty(payBox, "No payment records yet");
+        } else {
+          payBox.innerHTML = payments.map(pay => `
+            <div class="flex-between small" style="padding:0.55rem 0;border-bottom:1px solid var(--border);">
+              <div>
+                <strong>${formatCurrency(pay.amount)}</strong> • ${escapeHtml(pay.gateway)} ${pay.demoTransaction ? "(Demo Mode)" : ""}
+                <div class="muted">${formatDate(pay.createdAt)}</div>
+              </div>
+              <span class="badge ${pay.status === "SUCCESS" ? "badge-green" : "badge-amber"}">${escapeHtml(pay.status)}</span>
+            </div>
+          `).join("");
+        }
+      }
+    });
+
+    document.getElementById("profileForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await api.put("/me/profile", {
+          fullName: document.getElementById("pName").value.trim(),
+          phone: document.getElementById("pPhone").value.trim(),
+          profileImageUrl: document.getElementById("pAvatar").value.trim(),
+          notificationPreferences: {
+            orders: document.getElementById("prefOrders").checked,
+            reservations: document.getElementById("prefReservations").checked,
+            offers: document.getElementById("prefOffers").checked
+          }
+        });
+        showToast("Profile updated!", "success");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    document.getElementById("resendVerifyBtn").addEventListener("click", async () => {
+      try {
+        await resendVerificationEmail();
+        showToast("Verification email sent!", "success");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    document.getElementById("deactivateBtn").addEventListener("click", async () => {
+      if (!confirm("Deactivate your account? You will be signed out and unable to place orders until reactivated.")) return;
+      try {
+        await api.post("/me/deactivate", {});
+        await logoutUser();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  </script>
+</body>
+</html>

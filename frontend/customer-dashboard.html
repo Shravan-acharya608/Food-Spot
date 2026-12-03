@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Customer Dashboard — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <div class="dashboard-layout">
+    <aside id="customerSidebar"></aside>
+    <main class="dashboard-main">
+      <h1 style="margin-top:0;">Welcome back, <span id="custName">Customer</span></h1>
+      <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">Active Orders</div><div id="kpiActiveOrders" class="kpi-value">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">Total Orders</div><div id="kpiTotalOrders" class="kpi-value">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">Reservations</div><div id="kpiReservations" class="kpi-value">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">Favourites</div><div id="kpiFavs" class="kpi-value">0</div></div>
+      </div>
+      <div class="grid grid-2">
+        <section class="card">
+          <div class="flex-between mb-2"><h3 style="margin:0;">Recent Orders</h3><a href="orders.html" class="small">View all</a></div>
+          <div id="recentOrders"></div>
+        </section>
+        <section class="card">
+          <div class="flex-between mb-2"><h3 style="margin:0;">Upcoming Reservations</h3><a href="reservations.html" class="small">View all</a></div>
+          <div id="recentReservations"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { escapeHtml, formatCurrency, renderSidebar, renderLoading, renderEmpty } from "./js/ui.js";
+
+    const SIDEBAR = [
+      { href: "customer-dashboard.html", label: "Overview", icon: "🏠" },
+      { href: "orders.html", label: "My Orders", icon: "🧾" },
+      { href: "cart.html", label: "Shopping Cart", icon: "🛒" },
+      { href: "reservations.html", label: "Reservations", icon: "📅" },
+      { href: "favourites.html", label: "Favourites", icon: "♥" },
+      { href: "addresses.html", label: "Saved Addresses", icon: "📍" },
+      { href: "profile.html", label: "Profile & Payments", icon: "👤" },
+      { href: "notifications.html", label: "Notifications", icon: "🔔" },
+      { href: "support.html", label: "Support Tickets", icon: "💬" }
+    ];
+    renderSidebar("customerSidebar", SIDEBAR, "customer-dashboard.html");
+
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      onReady: async (session) => {
+        if (!session) return;
+        document.getElementById("custName").textContent = session.profile.fullName;
+        const ordEl = document.getElementById("recentOrders");
+        const resEl = document.getElementById("recentReservations");
+        renderLoading(ordEl, "Loading orders...");
+        renderLoading(resEl, "Loading reservations...");
+
+        const [orders, reservations, favs] = await Promise.all([
+          api.get("/me/orders").catch(() => []),
+          api.get("/me/reservations").catch(() => []),
+          api.get("/me/favourites").catch(() => [])
+        ]);
+
+        const activeCount = orders.filter(o => !["COMPLETED", "DELIVERED", "CANCELLED", "REJECTED"].includes(o.status)).length;
+        document.getElementById("kpiActiveOrders").textContent = String(activeCount);
+        document.getElementById("kpiTotalOrders").textContent = String(orders.length);
+        document.getElementById("kpiReservations").textContent = String(reservations.length);
+        document.getElementById("kpiFavs").textContent = String(favs.length);
+
+        if (orders.length === 0) {
+          renderEmpty(ordEl, "No orders yet", "Explore restaurants and place your first order.", `<a href="restaurants.html" class="btn btn-sm btn-primary mt-1">Browse Restaurants</a>`);
+        } else {
+          ordEl.innerHTML = orders.slice(0, 5).map(o => `
+            <div class="flex-between small" style="padding:0.55rem 0;border-bottom:1px solid var(--border);">
+              <div><strong>${escapeHtml(o.orderNumber)}</strong><div class="muted">${escapeHtml(o.restaurantName)}</div></div>
+              <span class="badge badge-amber">${escapeHtml(o.status)}</span>
+              <a href="order-details.html?id=${encodeURIComponent(o.id)}">${formatCurrency(o.total)} →</a>
+            </div>
+          `).join("");
+        }
+
+        if (reservations.length === 0) {
+          renderEmpty(resEl, "No reservations yet", "Book a table directly from any restaurant page.");
+        } else {
+          resEl.innerHTML = reservations.slice(0, 5).map(r => `
+            <div class="flex-between small" style="padding:0.55rem 0;border-bottom:1px solid var(--border);">
+              <div><strong>${escapeHtml(r.restaurantName)}</strong><div class="muted">${escapeHtml(r.date)} at ${escapeHtml(r.time)} (${r.guestCount} guests)</div></div>
+              <span class="badge badge-green">${escapeHtml(r.status)}</span>
+            </div>
+          `).join("");
+        }
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,81 @@
+{
+  "platformCategories": [
+    { "id": "pcat_indian", "name": "North Indian", "displayOrder": 1, "active": true },
+    { "id": "pcat_south", "name": "South Indian", "displayOrder": 2, "active": true },
+    { "id": "pcat_italian", "name": "Italian", "displayOrder": 3, "active": true },
+    { "id": "pcat_chinese", "name": "Chinese", "displayOrder": 4, "active": true },
+    { "id": "pcat_biryani", "name": "Biryani", "displayOrder": 5, "active": true },
+    { "id": "pcat_burgers", "name": "Burgers", "displayOrder": 6, "active": true }
+  ],
+  "sampleRestaurants": [
+    {
+      "id": "rest_sample_spice_garden",
+      "name": "Spice Garden Kitchen",
+      "slug": "spice-garden-kitchen",
+      "description": "Authentic North Indian tandoor specialties, slow-cooked biryanis, and fresh breads.",
+      "cuisineTypes": ["North Indian", "Biryani"],
+      "priceTier": "$$",
+      "vegOnly": false,
+      "approvalStatus": "APPROVED",
+      "active": true,
+      "address": {
+        "fullAddress": "42 MG Road, Indiranagar",
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "postalCode": "560038"
+      },
+      "deliverySettings": {
+        "deliveryRadiusKm": 8.0,
+        "minimumOrder": 150.0,
+        "deliveryFee": 35.0,
+        "packagingFee": 15.0,
+        "estimatedPreparationMinutes": 25
+      },
+      "menuCategories": [
+        { "id": "cat_starters", "name": "Starters", "displayOrder": 1, "active": true },
+        { "id": "cat_mains", "name": "Main Course", "displayOrder": 2, "active": true }
+      ],
+      "menuItems": [
+        {
+          "id": "item_paneer_tikka",
+          "categoryId": "cat_starters",
+          "name": "Smoked Paneer Tikka",
+          "price": 240.0,
+          "foodType": "VEG",
+          "preparationTimeMinutes": 15,
+          "availability": "AVAILABLE",
+          "spiceLevels": ["Mild", "Medium", "Hot"],
+          "allergenInformation": "Dairy"
+        },
+        {
+          "id": "item_dum_biryani",
+          "categoryId": "cat_mains",
+          "name": "Hyderabadi Veg Dum Biryani",
+          "price": 290.0,
+          "foodType": "VEG",
+          "preparationTimeMinutes": 25,
+          "availability": "AVAILABLE",
+          "spiceLevels": ["Medium", "Spicy"]
+        }
+      ],
+      "tables": [
+        { "id": "tbl_01", "tableNumber": "T01", "capacity": 4, "section": "Main Hall", "status": "AVAILABLE", "active": true },
+        { "id": "tbl_02", "tableNumber": "T02", "capacity": 2, "section": "Window", "status": "AVAILABLE", "active": true }
+      ],
+      "coupons": [
+        {
+          "id": "cpn_welcome20",
+          "code": "WELCOME20",
+          "description": "20% off up to INR 120 on orders above INR 199",
+          "discountType": "PERCENTAGE",
+          "discountValue": 20.0,
+          "minimumOrder": 199.0,
+          "maximumDiscount": 120.0,
+          "usageLimit": 500,
+          "perCustomerLimit": 2,
+          "active": true
+        }
+      ]
+    }
+  ]
+}

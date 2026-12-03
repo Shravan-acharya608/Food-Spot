@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Discover Restaurants — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+
+  <main class="container section">
+    <div class="section-header">
+      <div>
+        <h1 style="margin:0;">Discover Approved Restaurants</h1>
+        <p class="muted small" style="margin:0.25rem 0 0;">Search by restaurant, cuisine, dish name, or location.</p>
+      </div>
+    </div>
+
+    <form id="filterForm" class="card mb-2">
+      <div class="form-row">
+        <div class="form-group">
+          <label for="fQuery">Search (Name, Dish, Cuisine)</label>
+          <input id="fQuery" class="form-control" type="search" placeholder="e.g. Biryani, Pizza, Spice Garden">
+        </div>
+        <div class="form-group">
+          <label for="fLocation">Location / City</label>
+          <input id="fLocation" class="form-control" type="text" placeholder="City or area">
+        </div>
+        <div class="form-group">
+          <label for="fCuisine">Cuisine</label>
+          <input id="fCuisine" class="form-control" type="text" placeholder="e.g. North Indian">
+        </div>
+        <div class="form-group">
+          <label for="fPrice">Price Tier</label>
+          <select id="fPrice" class="form-control">
+            <option value="">Any</option>
+            <option value="$">$ (Budget)</option>
+            <option value="$$">$$ (Moderate)</option>
+            <option value="$$$">$$$ (Premium)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="fRating">Min Rating</label>
+          <select id="fRating" class="form-control">
+            <option value="">Any</option>
+            <option value="4.5">4.5+</option>
+            <option value="4.0">4.0+</option>
+            <option value="3.5">3.5+</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="fSort">Sort By</label>
+          <select id="fSort" class="form-control">
+            <option value="popularity">Popularity</option>
+            <option value="rating">Highest Rating</option>
+            <option value="prep_time">Fastest Prep Time</option>
+            <option value="price">Price Tier</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex-between">
+        <div class="flex-row">
+          <label class="small"><input id="fVegOnly" type="checkbox"> Veg Only</label>
+          <label class="small"><input id="fDelivery" type="checkbox"> Delivery Available</label>
+          <label class="small"><input id="fOpenNow" type="checkbox"> Open Now</label>
+        </div>
+        <div class="flex-row">
+          <button type="button" id="resetFiltersBtn" class="btn btn-sm btn-outline">Reset</button>
+          <button type="submit" class="btn btn-sm btn-primary">Apply Filters</button>
+        </div>
+      </div>
+    </form>
+
+    <div id="resultsMeta" class="small muted mb-2"></div>
+    <div id="restaurantsGrid" class="grid grid-3"></div>
+    <div id="paginationRow" class="flex-row mt-3" style="justify-content:center;"></div>
+  </main>
+
+  <footer id="appFooter"></footer>
+
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { escapeHtml, formatCurrency, imgWithFallback, renderLoading, renderEmpty, renderError } from "./js/ui.js";
+
+    initSessionObserver("restaurants");
+
+    let currentPage = 0;
+    const params = new URLSearchParams(window.location.search);
+    document.getElementById("fQuery").value = params.get("query") || "";
+    document.getElementById("fLocation").value = params.get("location") || "";
+    document.getElementById("fCuisine").value = params.get("cuisine") || "";
+    document.getElementById("fVegOnly").checked = params.get("vegOnly") === "true";
+    document.getElementById("fDelivery").checked = params.get("deliveryAvailable") === "true";
+    document.getElementById("fOpenNow").checked = params.get("openNow") === "true";
+    if (params.get("sortBy")) document.getElementById("fSort").value = params.get("sortBy");
+
+    async function loadRestaurants(page = 0) {
+      currentPage = page;
+      const grid = document.getElementById("restaurantsGrid");
+      const meta = document.getElementById("resultsMeta");
+      const pager = document.getElementById("paginationRow");
+      renderLoading(grid, "Searching restaurants...");
+      pager.innerHTML = "";
+
+      const qs = new URLSearchParams({ page: String(page), size: "9" });
+      const val = (id) => document.getElementById(id).value.trim();
+      if (val("fQuery")) qs.set("query", val("fQuery"));
+      if (val("fLocation")) qs.set("location", val("fLocation"));
+      if (val("fCuisine")) qs.set("cuisine", val("fCuisine"));
+      if (val("fPrice")) qs.set("priceTier", val("fPrice"));
+      if (val("fRating")) qs.set("minRating", val("fRating"));
+      if (val("fSort")) qs.set("sortBy", val("fSort"));
+      if (document.getElementById("fVegOnly").checked) qs.set("vegOnly", "true");
+      if (document.getElementById("fDelivery").checked) qs.set("deliveryAvailable", "true");
+      if (document.getElementById("fOpenNow").checked) qs.set("openNow", "true");
+
+      try {
+        const data = await api.get(`/restaurants?${qs.toString()}`);
+        const items = data?.items || [];
+        meta.textContent = `Showing ${items.length} of ${data?.total || 0} approved restaurants`;
+
+        if (items.length === 0) {
+          renderEmpty(grid, "No matching restaurants found", "Try broadening your search or clearing filters.");
+          return;
+        }
+
+        grid.innerHTML = items.map(({ restaurant, acceptingOrders }) => {
+          const img = imgWithFallback(restaurant.coverImageUrl, "restaurantCover");
+          return `
+            <article class="card restaurant-card">
+              <img class="restaurant-card-img" src="${escapeHtml(img.src)}" alt="${escapeHtml(restaurant.name)}" onerror="this.src='${escapeHtml(img.fallback)}'">
+              <div class="restaurant-card-body">
+                <div class="flex-between">
+                  <h3 style="margin:0;font-size:1.1rem;">${escapeHtml(restaurant.name)}</h3>
+                  <span class="badge ${acceptingOrders ? "badge-green" : "badge-gray"}">${acceptingOrders ? "Accepting Orders" : "Closed"}</span>
+                </div>
+                <p class="small muted" style="margin:0;">${escapeHtml((restaurant.cuisineTypes || []).join(", "))}</p>
+                <p class="small muted" style="margin:0;">${escapeHtml(restaurant.address?.city || "")} • ★ ${restaurant.rating || "New"} (${restaurant.reviewCount || 0})</p>
+                <p class="small muted" style="margin:0;">Min order: ${formatCurrency(restaurant.deliverySettings?.minimumOrder || 0)} • ${restaurant.deliverySettings?.estimatedPreparationMinutes || 25} mins</p>
+                <div class="flex-row mt-1">
+                  <a href="restaurant-details.html?id=${encodeURIComponent(restaurant.id)}" class="btn btn-sm btn-primary">View Menu</a>
+                  <a href="restaurant-details.html?id=${encodeURIComponent(restaurant.id)}#reserve" class="btn btn-sm btn-outline">Reserve Table</a>
+                </div>
+              </div>
+            </article>`;
+        }).join("");
+
+        const totalPages = data.totalPages || 0;
+        for (let i = 0; i < totalPages; i++) {
+          const btn = document.createElement("button");
+          btn.className = `btn btn-sm ${i === currentPage ? "btn-primary" : "btn-outline"}`;
+          btn.textContent = String(i + 1);
+          btn.addEventListener("click", () => loadRestaurants(i));
+          pager.appendChild(btn);
+        }
+      } catch (err) {
+        renderError(grid, err.message, () => loadRestaurants(page));
+      }
+    }
+
+    document.getElementById("filterForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      loadRestaurants(0);
+    });
+
+    document.getElementById("resetFiltersBtn").addEventListener("click", () => {
+      document.getElementById("filterForm").reset();
+      loadRestaurants(0);
+    });
+
+    loadRestaurants(0);
+  </script>
+</body>
+</html>

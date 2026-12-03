@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Delivery Partner Portal — FoodSpot</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+  <header id="appHeader"></header>
+  <main class="container section">
+    <div class="flex-between mb-2">
+      <div>
+        <h1 style="margin:0;">Delivery Partner Console</h1>
+        <p class="small muted" style="margin:0.2rem 0 0;">Status updates &amp; OTP-verified handoff (no fake GPS simulation).</p>
+      </div>
+      <div class="flex-row">
+        <label class="small"><input id="availToggle" type="checkbox"> Available for Deliveries</label>
+        <button id="refreshDelivBtn" class="btn btn-sm btn-outline">Refresh</button>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi-card"><div class="kpi-label">Active Assignments</div><div id="kpiAct" class="kpi-value">0</div></div>
+      <div class="kpi-card"><div class="kpi-label">Completed Deliveries</div><div id="kpiComp" class="kpi-value">0</div></div>
+      <div class="kpi-card"><div class="kpi-label">Total Earnings</div><div id="kpiEarn" class="kpi-value">₹0.00</div></div>
+    </div>
+
+    <section class="card mb-2">
+      <h2 style="margin-top:0;">Assigned Deliveries</h2>
+      <div id="activeDeliveriesBox"></div>
+    </section>
+
+    <section class="card">
+      <h2 style="margin-top:0;">Completed Delivery History</h2>
+      <div id="historyBox"></div>
+    </section>
+  </main>
+  <footer id="appFooter"></footer>
+  <script type="module">
+    import { initSessionObserver } from "./js/auth.js";
+    import { api } from "./js/api.js";
+    import { escapeHtml, formatCurrency, formatDate, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+
+    async function loadSummary() {
+      const actBox = document.getElementById("activeDeliveriesBox");
+      const histBox = document.getElementById("historyBox");
+      renderLoading(actBox, "Loading assigned deliveries...");
+      const sum = await api.get("/delivery/summary");
+      const active = sum.activeAssignments || [];
+      const completed = sum.completedDeliveries || [];
+
+      document.getElementById("kpiAct").textContent = String(active.length);
+      document.getElementById("kpiComp").textContent = String(sum.totalCompletedCount || 0);
+      document.getElementById("kpiEarn").textContent = formatCurrency(sum.totalEarnings || 0);
+
+      if (!active.length) {
+        renderEmpty(actBox, "No active deliveries", "Ensure your availability toggle is on to receive new assignments.");
+      } else {
+        actBox.innerHTML = `<div class="grid">${active.map(d => `
+          <article class="card">
+            <div class="flex-between">
+              <h3 style="margin:0;">${escapeHtml(d.orderNumber)} • ${escapeHtml(d.restaurantName)}</h3>
+              <span class="badge badge-amber">${escapeHtml(d.status)}</span>
+            </div>
+            <p class="small mt-1"><strong>Pickup:</strong> ${escapeHtml(d.restaurantPickupAddress || "")} (${escapeHtml(d.restaurantPhone || "")})</p>
+            <p class="small"><strong>Drop-off:</strong> ${escapeHtml(d.customerName)} (${escapeHtml(d.customerPhone || "")}) — ${escapeHtml(d.deliveryAddress?.addressLine || "")}, ${escapeHtml(d.deliveryAddress?.city || "")}</p>
+            ${d.deliveryInstructions ? `<p class="small muted">Instructions: ${escapeHtml(d.deliveryInstructions)}</p>` : ""}
+            <div class="flex-row mt-1">
+              ${d.status === "ASSIGNED" ? `
+                <button class="btn btn-sm btn-accent acc-btn" data-id="${escapeHtml(d.id)}">Accept</button>
+                <button class="btn btn-sm btn-danger dec-btn" data-id="${escapeHtml(d.id)}">Decline</button>` : ""}
+              ${d.status === "ACCEPTED" ? `<button class="btn btn-sm btn-primary st-btn" data-id="${escapeHtml(d.id)}" data-st="PICKED_UP">Mark Picked Up</button>` : ""}
+              ${d.status === "PICKED_UP" ? `<button class="btn btn-sm btn-primary st-btn" data-id="${escapeHtml(d.id)}" data-st="OUT_FOR_DELIVERY">Out for Delivery</button>` : ""}
+              ${d.status === "OUT_FOR_DELIVERY" ? `<button class="btn btn-sm btn-accent otp-btn" data-id="${escapeHtml(d.id)}">Confirm Delivered (OTP)</button>` : ""}
+            </div>
+          </article>
+        `).join("")}</div>`;
+
+        actBox.querySelectorAll(".acc-btn").forEach(b => b.addEventListener("click", async () => {
+          await api.post(`/delivery/assignments/${b.dataset.id}/accept`, {});
+          showToast("Delivery accepted", "success");
+          loadSummary();
+        }));
+        actBox.querySelectorAll(".dec-btn").forEach(b => b.addEventListener("click", async () => {
+          const reason = prompt("Reason for declining:");
+          if (!reason) return;
+          await api.post(`/delivery/assignments/${b.dataset.id}/status`, { status: "DECLINED", reason });
+          showToast("Delivery declined", "info");
+          loadSummary();
+        }));
+        actBox.querySelectorAll(".st-btn").forEach(b => b.addEventListener("click", async () => {
+          await api.post(`/delivery/assignments/${b.dataset.id}/status`, { status: b.dataset.st });
+          showToast("Status updated", "success");
+          loadSummary();
+        }));
+        actBox.querySelectorAll(".otp-btn").forEach(b => b.addEventListener("click", async () => {
+          const otp = prompt("Enter 4-digit delivery OTP from customer:");
+          if (!otp) return;
+          try {
+            await api.post(`/delivery/assignments/${b.dataset.id}/status`, { status: "DELIVERED", otp });
+            showToast("Delivery confirmed!", "success");
+            loadSummary();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        }));
+      }
+
+      if (!completed.length) {
+        renderEmpty(histBox, "No completed deliveries yet");
+      } else {
+        histBox.innerHTML = `<div class="table-wrap"><table class="data-table">
+          <thead><tr><th>Order</th><th>Restaurant</th><th>Earning</th><th>Delivered At</th></tr></thead>
+          <tbody>${completed.map(d => `
+            <tr>
+              <td>${escapeHtml(d.orderNumber)}</td>
+              <td>${escapeHtml(d.restaurantName)}</td>
+              <td>${formatCurrency(d.partnerEarning)}</td>
+              <td>${formatDate(d.deliveryTime)}</td>
+            </tr>`).join("")}</tbody>
+        </table></div>`;
+      }
+    }
+
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      allowedRoles: ["DELIVERY_PARTNER"],
+      onReady: (s) => {
+        if (!s) return;
+        const toggle = document.getElementById("availToggle");
+        toggle.checked = Boolean(s.profile.deliveryAvailable);
+        toggle.addEventListener("change", async () => {
+          await api.put("/me/profile", { deliveryAvailable: toggle.checked });
+          showToast(toggle.checked ? "You are now available" : "You are offline", "success");
+        });
+        loadSummary();
+      }
+    });
+
+    document.getElementById("refreshDelivBtn").addEventListener("click", loadSummary);
+  </script>
+</body>
+</html>
