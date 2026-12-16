@@ -82,6 +82,13 @@ public class AnalyticsInvoiceController {
         if (!isCustomer && !isRestaurant && !user.isAdmin()) {
             throw new ForbiddenException("Access denied to invoice");
         }
+        if (order.getStatus() == com.foodspot.model.OrderStatus.AWAITING_PAYMENT
+                || (order.getPaymentStatus() != com.foodspot.model.PaymentStatus.SUCCESS
+                    && order.getPaymentStatus() != com.foodspot.model.PaymentStatus.PARTIALLY_REFUNDED
+                    && order.getPaymentStatus() != com.foodspot.model.PaymentStatus.REFUNDED)) {
+            throw new com.foodspot.exception.BadRequestException("PAYMENT_REQUIRED",
+                    "Official payment bill/invoice is available only after verified online payment confirmation.");
+        }
 
         byte[] pdf = pdfInvoiceGenerator.generateInvoicePdf(order);
         return ResponseEntity.ok()
@@ -94,6 +101,11 @@ public class AnalyticsInvoiceController {
     public ApiResponse<List<Order>> listRestaurantInvoices(@RequestParam String restaurantId) {
         AuthenticatedUser user = permissionGuard.currentUser();
         permissionGuard.requireRestaurantAccess(user, restaurantId, StaffPermission.VIEW_REPORTS);
-        return ApiResponse.ok(orderRepository.findByRestaurantId(restaurantId));
+        return ApiResponse.ok(orderRepository.findByRestaurantId(restaurantId).stream()
+                .filter(o -> o.getStatus() != com.foodspot.model.OrderStatus.AWAITING_PAYMENT
+                        && (o.getPaymentStatus() == com.foodspot.model.PaymentStatus.SUCCESS
+                            || o.getPaymentStatus() == com.foodspot.model.PaymentStatus.PARTIALLY_REFUNDED
+                            || o.getPaymentStatus() == com.foodspot.model.PaymentStatus.REFUNDED))
+                .toList());
     }
 }

@@ -20,45 +20,58 @@
   <script type="module">
     import { initSessionObserver } from "./js/auth.js";
     import { api, triggerAuthenticatedDownload } from "./js/api.js";
-    import { escapeHtml, formatCurrency, formatDate, renderSidebar, renderLoading, renderEmpty, renderError, showToast } from "./js/ui.js";
+    import {
+      escapeHtml, formatCurrency, formatDate, formatTimeShort, formatOrderStatus,
+      statusBadgeClass, renderSidebar, renderLoading, renderEmpty, renderError, showToast
+    } from "./js/ui.js";
 
     renderSidebar("customerSidebar", [
       { href: "customer-dashboard.html", label: "Overview", icon: "🏠" },
-      { href: "orders.html", label: "My Orders", icon: "🧾" },
-      { href: "reservations.html", label: "Reservations", icon: "📅" },
-      { href: "favourites.html", label: "Favourites", icon: "♥" },
-      { href: "support.html", label: "Support Tickets", icon: "💬" }
+      { href: "index.html#tableScannerSection", label: "Scan Table QR", icon: "📷" },
+      { href: "orders.html", label: "My Orders & Bills", icon: "🧾" },
+      { href: "cart.html", label: "Order Cart", icon: "🛒" },
+      { href: "favourites.html", label: "Saved Venues", icon: "♥" },
+      { href: "support.html", label: "Support", icon: "💬" }
     ], "orders.html");
 
-    async function loadOrders() {
+    let pollTimer = null;
+
+    async function loadOrders(silent = false) {
       const box = document.getElementById("ordersList");
-      renderLoading(box, "Loading your orders...");
+      if (!silent) renderLoading(box, "Loading your orders...");
       try {
         const orders = await api.get("/me/orders");
         if (!orders.length) {
           renderEmpty(box, "No orders yet", "Once you place an order, you can track it and download invoices here.", `<a href="restaurants.html" class="btn btn-primary mt-1">Order Now</a>`);
           return;
         }
-        box.innerHTML = `<div class="grid">${orders.map(o => `
+        box.innerHTML = `<div class="grid">${orders.map(o => {
+          const isPaid = o.paymentStatus === "SUCCESS" || o.paymentStatus === "PARTIALLY_REFUNDED" || o.paymentStatus === "REFUNDED";
+          const needsPay = o.status === "AWAITING_PAYMENT" || (!isPaid && !["CANCELLED", "REJECTED", "COMPLETED"].includes(o.status));
+          return `
           <article class="card">
             <div class="flex-between">
               <div>
-                <h3 style="margin:0;">${escapeHtml(o.orderNumber)} — ${escapeHtml(o.restaurantName)}</h3>
-                <p class="small muted" style="margin:0.2rem 0;">${formatDate(o.createdAt)} • ${escapeHtml(o.orderType)} • Payment: ${escapeHtml(o.paymentMethod)} (${escapeHtml(o.paymentStatus)})</p>
+                <h3 style="margin:0;">${escapeHtml(o.orderNumber)} — ${escapeHtml(o.restaurantName)} ${o.tableReference ? `• Table ${escapeHtml(o.tableReference)}` : ""}</h3>
+                <p class="small muted" style="margin:0.2rem 0;">
+                  ${formatDate(o.createdAt)} • ${escapeHtml(o.orderType.replaceAll("_", " "))} • Payment: ${escapeHtml(o.paymentStatus)}
+                  ${o.advanceOrder && o.expectedArrivalAt ? ` • Arrival (IST): ${formatTimeShort(o.expectedArrivalAt)}` : ""}
+                </p>
               </div>
               <div class="flex-row">
-                <span class="badge badge-amber">${escapeHtml(o.status)}</span>
+                <span class="badge ${statusBadgeClass(o.status)}">${escapeHtml(formatOrderStatus(o.status))}</span>
                 <strong>${formatCurrency(o.total)}</strong>
               </div>
             </div>
             <p class="small mt-1">${(o.itemsSnapshot || []).map(i => `${i.quantity}× ${escapeHtml(i.itemName)}`).join(", ")}</p>
             <div class="flex-row mt-1">
-              <a href="order-details.html?id=${encodeURIComponent(o.id)}" class="btn btn-sm btn-primary">Track &amp; Details</a>
-              <button class="btn btn-sm btn-outline invoice-btn" data-id="${escapeHtml(o.id)}" data-num="${escapeHtml(o.orderNumber)}">Invoice PDF</button>
+              <a href="order-details.html?id=${encodeURIComponent(o.id)}${needsPay ? "#pay" : ""}" class="btn btn-sm btn-primary">${needsPay ? "Complete Online Payment →" : (isPaid && o.advanceOrder && !o.arrivalConfirmed ? "Track / Link Table" : "View Bill &amp; Status")}</a>
+              ${isPaid && o.advanceOrder && !o.arrivalConfirmed && !["COMPLETED", "DELIVERED", "CANCELLED", "REJECTED"].includes(o.status) ? `<a href="index.html#tableScannerSection" class="btn btn-sm btn-accent">📷 Scan Table QR</a>` : ""}
+              ${isPaid ? `<button class="btn btn-sm btn-outline invoice-btn" data-id="${escapeHtml(o.id)}" data-num="${escapeHtml(o.orderNumber)}">Download Bill PDF</button>` : ""}
               <button class="btn btn-sm btn-secondary reorder-btn" data-id="${escapeHtml(o.id)}">Reorder</button>
             </div>
-          </article>
-        `).join("")}</div>`;
+          </article>`;
+        }).join("")}</div>`;
 
         box.querySelectorAll(".invoice-btn").forEach(b => {
           b.addEventListener("click", () => triggerAuthenticatedDownload(`/orders/${b.dataset.id}/invoice`, `invoice-${b.dataset.num}.pdf`));
@@ -71,13 +84,19 @@
           });
         });
       } catch (err) {
-        renderError(box, err.message, loadOrders);
+        if (!silent) renderError(box, err.message, loadOrders);
       }
     }
 
     initSessionObserver("orders", {
       requireAuth: true,
-      onReady: (s) => { if (s) loadOrders(); }
+      allowedRoles: ["CUSTOMER"],
+      onReady: (s) => {
+        if (!s) return;
+        loadOrders();
+        if (pollTimer) clearInterval(pollTimer);
+        pollTimer = setInterval(() => loadOrders(true), 8000);
+      }
     });
   </script>
 </body>

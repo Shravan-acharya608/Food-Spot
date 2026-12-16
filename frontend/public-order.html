@@ -3,140 +3,514 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Table &amp; QR Ordering — FoodSpot</title>
+  <title>Table QR Ordering — FoodSpot</title>
+  <link rel="preconnect" href="https://foodspot-backend-gt62.onrender.com" crossorigin>
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/styles.css">
 </head>
-<body>
+<body style="padding-bottom:84px;">
   <header id="appHeader"></header>
 
   <main class="container section">
+    <section id="enRouteProceedCard" class="mb-2" style="display:none;"></section>
+    <div id="paidSuccessCard" class="mb-2" style="display:none;"></div>
     <div id="qrBanner" class="mb-2"></div>
+
+    <!-- Step 1: One-Tap Table Selection (No Login Required) -->
+    <section id="tableSelectBox" class="card mb-2" style="display:none;border-left:5px solid var(--primary);">
+      <div class="flex-between">
+        <div>
+          <span class="badge badge-green">No Login Needed • Order Directly at Your Table</span>
+          <h2 style="margin:0.3rem 0 0.15rem;font-size:1.15rem;">1. Tap Your Table Number</h2>
+          <p class="small muted" style="margin:0;">Select the table number printed beside this QR, tap dishes below, and pay via Google Pay, PhonePe, or Razorpay.</p>
+        </div>
+        <span id="selectedTableBadge" class="badge badge-amber" style="display:none;"></span>
+      </div>
+      <div id="tablePillsRow" class="flex-row mt-2" style="flex-wrap:wrap;gap:0.5rem;"></div>
+      <div class="form-row mt-2" style="align-items:flex-end;">
+        <div class="form-group" style="margin:0;">
+          <label for="manualTableNumberInput" class="small">Or enter Table No.</label>
+          <input id="manualTableNumberInput" class="form-control" placeholder="e.g. 4">
+        </div>
+        <div class="form-group" style="margin:0;">
+          <button id="confirmTableBtn" type="button" class="btn btn-outline" style="width:100%;">Confirm Table Session</button>
+        </div>
+      </div>
+    </section>
+
     <div id="sessionOrdersBox" class="card mb-2" style="display:none;">
       <div class="flex-between">
         <div>
-          <h3 style="margin:0;">Active Table Session</h3>
+          <h3 style="margin:0;">Active Table Session Orders</h3>
           <p id="sessionInfoText" class="small muted" style="margin:0;"></p>
         </div>
-        <div class="flex-row">
-          <button id="requestBillBtn" class="btn btn-sm btn-accent">Request Bill</button>
-          <a id="proceedDineInCheckout" href="checkout.html" class="btn btn-sm btn-primary">Checkout Cart</a>
-        </div>
+        <button id="requestBillBtn" type="button" class="btn btn-sm btn-accent">Request Printed Bill</button>
       </div>
       <div id="sessionOrdersList" class="mt-2"></div>
     </div>
 
+    <div class="flex-between mb-2">
+      <h2 style="margin:0;">2. Pick Dishes</h2>
+      <input id="tableMenuSearch" class="form-control" style="max-width:250px;" type="search" placeholder="Search dishes...">
+    </div>
     <div id="publicMenuArea"></div>
   </main>
+
+  <!-- Step 3: Sticky 1-Tap Bottom Checkout Bar -->
+  <div id="tableStickyBar" style="display:none;position:fixed;left:0;right:0;bottom:0;z-index:95;background:var(--surface);border-top:2px solid var(--primary);box-shadow:0 -4px 18px rgba(0,0,0,0.12);padding:0.75rem 1rem;">
+    <div class="container flex-between" style="gap:0.75rem;">
+      <div>
+        <strong id="stickyBarSummary" style="font-size:1rem;">0 items • ₹0.00</strong>
+        <div id="stickyBarTableHint" class="small muted">Tap table above or choose at checkout</div>
+      </div>
+      <button id="tableOpenPayBtn" type="button" class="btn btn-primary">3. Choose Pay App &amp; Order →</button>
+    </div>
+  </div>
 
   <footer id="appFooter"></footer>
 
   <script type="module">
-    import { initSessionObserver, getCachedSession } from "./js/auth.js";
-    import { api } from "./js/api.js";
-    import { escapeHtml, formatCurrency, imgWithFallback, renderLoading, renderError, renderEmpty, showToast } from "./js/ui.js";
+    import { initSessionObserver, getCachedSession, loginWithGoogle, mapAuthError, hasNonCustomerRole } from "./js/auth.js";
+    import { api, triggerAuthenticatedDownload } from "./js/api.js";
+    import {
+      escapeHtml, formatCurrency, formatTimeShort, formatOrderStatus,
+      statusBadgeClass, imgWithFallback, renderLoading, renderError, renderEmpty, openModal, closeModal, showToast
+    } from "./js/ui.js";
+    import {
+      renderPaymentChannelSelector, bindPaymentChannelRadios,
+      getSelectedPaymentChannel, launchGatewayCheckout
+    } from "./js/payment-ui.js";
 
     const params = new URLSearchParams(window.location.search);
-    const qrToken = params.get("qr");
+    let qrToken = params.get("qr") || params.get("token") || "";
     const slug = params.get("slug");
     const sourceParam = params.get("source") || "direct";
+    const linkOrderIdParam = params.get("linkOrderId") || "";
 
     let restaurant = null;
     let dineInSession = null;
+    let publicTables = [];
+    let allMenuItems = [];
+    let selectedTable = { tableId: "", tableNumber: "" };
+    let pubCfg = { paymentProvider: "UNCONFIGURED", demoPaymentEnabled: false, taxRatePercent: 5 };
+    const localCart = new Map();
+    let pollTimer = null;
 
-    initSessionObserver("restaurants");
+    function saveSessionLocally(sess) {
+      dineInSession = sess;
+      if (sess) {
+        if (!qrToken && sess.qrToken) {
+          qrToken = sess.qrToken;
+        }
+        selectedTable = { tableId: sess.tableId || "", tableNumber: sess.tableNumber || "" };
+        sessionStorage.setItem("foodspot_dine_in_session", JSON.stringify(sess));
+      }
+      updateTableUiSelection();
+    }
+
+    function getSessionHeaders() {
+      return dineInSession?.sessionSecret ? { "X-Session-Token": dineInSession.sessionSecret } : {};
+    }
+
+    function updateTableUiSelection() {
+      const badge = document.getElementById("selectedTableBadge");
+      const stickyHint = document.getElementById("stickyBarTableHint");
+      const label = selectedTable.tableNumber || document.getElementById("manualTableNumberInput")?.value.trim();
+      if (label) {
+        badge.style.display = "inline-block";
+        badge.className = "badge badge-green";
+        badge.textContent = `Table ${label} Selected`;
+        if (stickyHint) stickyHint.textContent = `Delivering to Table ${label} · No login required`;
+      } else {
+        badge.style.display = "none";
+        if (stickyHint) stickyHint.textContent = "Pick table above or in next step · No login required";
+      }
+      document.querySelectorAll(".table-pill-btn").forEach(btn => {
+        const match = (selectedTable.tableId && btn.dataset.id === selectedTable.tableId)
+          || (!selectedTable.tableId && selectedTable.tableNumber && btn.dataset.num === selectedTable.tableNumber);
+        btn.className = `btn btn-sm table-pill-btn ${match ? "btn-primary" : "btn-outline"}`;
+      });
+    }
+
+    function renderStickyBar() {
+      const bar = document.getElementById("tableStickyBar");
+      let totalQty = 0;
+      let subtotal = 0;
+      localCart.forEach(({ item, qty }) => {
+        totalQty += qty;
+        subtotal += Number(item.price || 0) * qty;
+      });
+      if (totalQty === 0) {
+        bar.style.display = "none";
+        return;
+      }
+      bar.style.display = "block";
+      document.getElementById("stickyBarSummary").textContent =
+        `${totalQty} item${totalQty > 1 ? "s" : ""} • ${formatCurrency(subtotal)} + tax`;
+      updateTableUiSelection();
+    }
+
+    function updateItemQty(itemId, delta) {
+      const item = allMenuItems.find(i => i.id === itemId);
+      if (!item) return;
+      const cur = localCart.get(itemId)?.qty || 0;
+      const next = Math.max(0, Math.min(20, cur + delta));
+      if (next === 0) localCart.delete(itemId);
+      else localCart.set(itemId, { item, qty: next });
+      renderPublicMenu(document.getElementById("publicMenuArea"), document.getElementById("tableMenuSearch").value);
+      renderStickyBar();
+    }
 
     async function initQrEntry() {
       const bannerEl = document.getElementById("qrBanner");
       const menuEl = document.getElementById("publicMenuArea");
-      renderLoading(bannerEl, "Validating ordering link...");
+      renderLoading(bannerEl, "Opening restaurant table menu...");
+      renderLoading(menuEl, "Loading dishes...");
 
       try {
+        const cfgPromise = api.get("/public/config").catch(() => pubCfg);
         if (qrToken) {
           const qrInfo = await api.get(`/public/qr/${encodeURIComponent(qrToken)}`);
-          const restRes = await api.get(`/restaurants/${encodeURIComponent(qrInfo.restaurantId)}`);
+          const [restRes, cfg] = await Promise.all([
+            api.get(`/restaurants/${encodeURIComponent(qrInfo.restaurantId)}`),
+            cfgPromise
+          ]);
           restaurant = restRes.restaurant;
+          if (!qrToken && restRes.commonQrToken) {
+            qrToken = restRes.commonQrToken;
+          }
+          pubCfg = cfg || pubCfg;
 
           if (qrInfo.type === "TABLE") {
-            dineInSession = await api.post("/public/dine-in/sessions", { qrToken });
-            sessionStorage.setItem("foodspot_dine_in_session", JSON.stringify(dineInSession));
-            bannerEl.innerHTML = `
-              <div class="card" style="background:var(--accent-soft);border-color:var(--accent);">
-                <div class="flex-between">
-                  <div>
-                    <span class="badge badge-green">Verified Table QR</span>
-                    <h1 style="margin:0.35rem 0 0;">${escapeHtml(restaurant.name)} — Table ${escapeHtml(dineInSession.tableNumber)}</h1>
-                    <p class="small muted" style="margin:0;">Section: ${escapeHtml(qrInfo.section || "Main")} • Multiple orders allowed on this active session.</p>
-                  </div>
-                  <a href="checkout.html?dineInSessionId=${encodeURIComponent(dineInSession.id)}" class="btn btn-primary">Go to Table Checkout</a>
-                </div>
-              </div>`;
-            document.getElementById("sessionOrdersBox").style.display = "block";
-            document.getElementById("sessionInfoText").textContent = `Session ${dineInSession.id} • Status: ${dineInSession.sessionStatus}`;
-            document.getElementById("proceedDineInCheckout").href = `checkout.html?dineInSessionId=${encodeURIComponent(dineInSession.id)}`;
-            loadSessionOrders();
+            const sess = await api.post("/public/dine-in/sessions", { qrToken });
+            saveSessionLocally(sess);
+            renderTableSessionBanner(bannerEl, qrInfo.section || "Main");
           } else {
             bannerEl.innerHTML = `
-              <div class="card">
-                <span class="badge badge-red">Restaurant Ordering QR</span>
-                <h1 style="margin:0.35rem 0 0;">${escapeHtml(restaurant.name)}</h1>
-                <p class="muted small" style="margin:0;">${escapeHtml(restaurant.description || "")}</p>
+              <div class="card" style="background:var(--secondary);border-color:var(--primary);">
+                <div class="flex-between">
+                  <div>
+                    <span class="badge badge-red">Common Table Ordering QR • No Login Required</span>
+                    <h1 style="margin:0.35rem 0 0;">${escapeHtml(restaurant.name)}</h1>
+                    <p class="muted small" style="margin:0;">${escapeHtml(restaurant.description || "")}</p>
+                  </div>
+                </div>
               </div>`;
+            await loadPublicTablesSelector();
           }
         } else if (slug) {
-          const restRes = await api.get(`/restaurants/slug/${encodeURIComponent(slug)}?source=${encodeURIComponent(sourceParam)}`);
+          const [restRes, cfg] = await Promise.all([
+            api.get(`/restaurants/slug/${encodeURIComponent(slug)}?source=${encodeURIComponent(sourceParam)}`),
+            cfgPromise
+          ]);
           restaurant = restRes.restaurant;
+          if (!qrToken && restRes.commonQrToken) {
+            qrToken = restRes.commonQrToken;
+          }
+          pubCfg = cfg || pubCfg;
           bannerEl.innerHTML = `
             <div class="card">
               <div class="flex-between">
                 <div>
-                  <h1 style="margin:0;">${escapeHtml(restaurant.name)}</h1>
-                  <p class="muted small" style="margin:0.25rem 0 0;">${escapeHtml(restaurant.address?.fullAddress || "")}</p>
+                  <span class="badge badge-green">Table Ordering • No Login Required</span>
+                  <h1 style="margin:0.3rem 0 0;">${escapeHtml(restaurant.name)}</h1>
+                  <p class="muted small" style="margin:0.2rem 0 0;">${escapeHtml(restaurant.address?.fullAddress || "")}</p>
                 </div>
-                <a href="restaurant-details.html?id=${encodeURIComponent(restaurant.id)}" class="btn btn-outline btn-sm">Full Restaurant Page</a>
+                <a href="restaurant-details.html?id=${encodeURIComponent(restaurant.id)}" class="btn btn-outline btn-sm">En-Route Pre-Order</a>
               </div>
             </div>`;
+          await loadPublicTablesSelector();
         } else {
           renderEmpty(bannerEl, "Invalid ordering link", "Missing restaurant slug or QR token.", `<a href="restaurants.html" class="btn btn-primary mt-1">Browse Restaurants</a>`);
+          menuEl.innerHTML = "";
           return;
         }
 
+        const cachedSess = JSON.parse(sessionStorage.getItem("foodspot_dine_in_session") || "null");
+        if (!dineInSession && cachedSess && cachedSess.restaurantId === restaurant.id) {
+          dineInSession = cachedSess;
+          if (!qrToken && cachedSess.qrToken) {
+            qrToken = cachedSess.qrToken;
+          }
+          selectedTable = { tableId: cachedSess.tableId || "", tableNumber: cachedSess.tableNumber || "" };
+          activateSessionUi();
+        }
+        if (!qrToken) {
+          const qrTokRes = await api.get(`/public/restaurants/${encodeURIComponent(restaurant.id)}/common-qr`).catch(() => null);
+          if (qrTokRes?.token) {
+            qrToken = qrTokRes.token;
+          }
+        }
+
         const menu = await api.get(`/restaurants/${restaurant.id}/menu`);
-        renderPublicMenu(menuEl, menu);
+        allMenuItems = (menu.items || []).filter(i => i.availability === "AVAILABLE");
+        renderPublicMenu(menuEl, "");
+        loadAdvanceOrdersIfLoggedIn();
       } catch (err) {
         renderError(bannerEl, err.message, initQrEntry);
+        menuEl.innerHTML = "";
       }
     }
+
+    function renderTableSessionBanner(bannerEl, section = "Main") {
+      bannerEl.innerHTML = `
+        <div class="card" style="background:var(--accent-soft);border-color:var(--accent);">
+          <div class="flex-between">
+            <div>
+              <span class="badge badge-green">Table Session Active • No Login Required</span>
+              <h1 style="margin:0.35rem 0 0;">${escapeHtml(restaurant.name)} — Table ${escapeHtml(dineInSession.tableNumber)}</h1>
+              <p class="small muted" style="margin:0;">Section: ${escapeHtml(section)} • Table PIN: <strong>${escapeHtml(dineInSession.sessionCode || "—")}</strong></p>
+            </div>
+          </div>
+        </div>`;
+      activateSessionUi();
+    }
+
+    function activateSessionUi() {
+      if (!dineInSession) return;
+      document.getElementById("sessionOrdersBox").style.display = "block";
+      document.getElementById("sessionInfoText").textContent =
+        `Table ${dineInSession.tableNumber} • Status: ${dineInSession.sessionStatus}`;
+      updateTableUiSelection();
+      loadSessionOrders();
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(() => {
+        if (!document.hidden && dineInSession) loadSessionOrders();
+      }, 8000);
+    }
+
+    async function loadPublicTablesSelector() {
+      if (!restaurant) return;
+      const box = document.getElementById("tableSelectBox");
+      const pillsRow = document.getElementById("tablePillsRow");
+      if (box) box.style.display = "block";
+      try {
+        publicTables = await api.get(`/public/restaurants/${encodeURIComponent(restaurant.id)}/tables`);
+        if (!publicTables.length) {
+          pillsRow.innerHTML = `<span class="small muted">No preset table buttons configured — just type your Table Number beside you.</span>`;
+          return;
+        }
+        pillsRow.innerHTML = publicTables.map(t => {
+          const unavail = t.status === "UNAVAILABLE" || t.status === "CLEANING";
+          const busy = t.hasActiveSession || t.status === "OCCUPIED";
+          return `<button type="button" class="btn btn-sm btn-outline table-pill-btn" data-id="${escapeHtml(t.id)}" data-num="${escapeHtml(t.tableNumber)}" ${unavail ? "disabled" : ""}>
+            Table ${escapeHtml(t.tableNumber)}${busy ? " (In Use)" : ""}
+          </button>`;
+        }).join("");
+        pillsRow.querySelectorAll(".table-pill-btn").forEach(btn => {
+          btn.addEventListener("click", () => {
+            selectedTable = { tableId: btn.dataset.id, tableNumber: btn.dataset.num };
+            document.getElementById("manualTableNumberInput").value = btn.dataset.num;
+            updateTableUiSelection();
+          });
+        });
+      } catch {
+        publicTables = [];
+        if (pillsRow) {
+          pillsRow.innerHTML = `<span class="small muted">Enter your Table Number below (e.g. 1, 2, 4).</span>`;
+        }
+      }
+    }
+
+    async function loadAdvanceOrdersIfLoggedIn() {
+      if (!restaurant) return;
+      const card = document.getElementById("enRouteProceedCard");
+      const session = getCachedSession();
+      if (session && hasNonCustomerRole(session)) {
+        card.style.display = "none";
+        card.innerHTML = "";
+        return;
+      }
+      if (!session) {
+        card.style.display = "block";
+        card.innerHTML = `
+          <div class="card" style="padding:0.75rem 1rem;border-left:4px solid #d97706;background:#fff7ed;">
+            <div class="flex-between">
+              <div class="small">
+                <strong>Already booked &amp; paid on your way?</strong> Sign in once to link your pre-order to your table (optional — walk-in table orders below need zero login).
+              </div>
+              <button id="inlineQrGoogleBtn" type="button" class="btn btn-sm btn-outline">Link En-Route Order</button>
+            </div>
+          </div>`;
+        document.getElementById("inlineQrGoogleBtn")?.addEventListener("click", async () => {
+          const b = document.getElementById("inlineQrGoogleBtn");
+          b.disabled = true;
+          try {
+            const s = await loginWithGoogle();
+            if (s) await loadAdvanceOrdersIfLoggedIn();
+          } catch (err) {
+            showToast(mapAuthError(err), "error");
+          } finally {
+            b.disabled = false;
+          }
+        });
+        return;
+      }
+
+      try {
+        const pendingAdvance = await api.get(`/me/orders/claimable?restaurantId=${encodeURIComponent(restaurant.id)}`);
+        if (!pendingAdvance || !pendingAdvance.length) {
+          card.style.display = "none";
+          card.innerHTML = "";
+          return;
+        }
+        const selectedDefault = pendingAdvance.find(o => o.id === linkOrderIdParam) || pendingAdvance[0];
+        const tableOpts = publicTables.map(t =>
+          `<option value="${escapeHtml(t.id)}" ${dineInSession?.tableId === t.id ? "selected" : ""} ${t.status === "UNAVAILABLE" || t.status === "CLEANING" ? "disabled" : ""}>Table ${escapeHtml(t.tableNumber)} (${escapeHtml(t.section || "Main")}) — ${escapeHtml(t.status)}</option>`
+        ).join("");
+
+        card.style.display = "block";
+        card.innerHTML = `
+          <div class="card" style="border-left:5px solid var(--accent);background:var(--accent-soft);">
+            <span class="badge badge-green">Pre-Paid Advance Order Found</span>
+            <h2 style="margin:0.35rem 0 0.25rem;">Arrived at ${escapeHtml(restaurant.name)}? Claim &amp; Serve to Table</h2>
+            <p class="small" style="margin:0 0 0.75rem;">
+              <strong>${escapeHtml(selectedDefault.orderNumber)}</strong> •
+              ${(selectedDefault.itemsSnapshot || []).map(i => `${i.quantity}× ${escapeHtml(i.itemName)}`).join(", ")}
+              ${selectedDefault.expectedArrivalAt ? ` • Arrival ${formatTimeShort(selectedDefault.expectedArrivalAt)}` : ""}
+              • <strong>PAID VERIFIED</strong>
+            </p>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="enRouteOrderSel">Paid Advance Order</label>
+                <select id="enRouteOrderSel" class="form-control">
+                  ${pendingAdvance.map(o => `<option value="${escapeHtml(o.id)}" ${o.id === selectedDefault.id ? "selected" : ""}>${escapeHtml(o.orderNumber)} — ${(o.itemsSnapshot || []).map(i => `${i.quantity}× ${escapeHtml(i.itemName)}`).join(", ")} (Paid)</option>`).join("")}
+                </select>
+              </div>
+              ${publicTables.length ? `
+                <div class="form-group">
+                  <label for="enRouteTableSel">Select Your Table *</label>
+                  <select id="enRouteTableSel" class="form-control">
+                    <option value="">-- Choose Table --</option>
+                    ${tableOpts}
+                  </select>
+                </div>` : ""}
+              <div class="form-group">
+                <label for="enRouteTableManual">Or Enter Table Number</label>
+                <input id="enRouteTableManual" class="form-control" placeholder="e.g. 4" value="${escapeHtml(selectedTable.tableNumber || dineInSession?.tableNumber || "")}">
+              </div>
+            </div>
+            <button type="button" id="proceedServeBtn" class="btn btn-accent">Link Pre-Order to Table &amp; Serve</button>
+          </div>`;
+
+        document.getElementById("proceedServeBtn").addEventListener("click", async () => {
+          const orderId = document.getElementById("enRouteOrderSel").value;
+          const selVal = document.getElementById("enRouteTableSel")?.value || selectedTable.tableId || "";
+          const manualVal = document.getElementById("enRouteTableManual").value.trim() || selectedTable.tableNumber;
+          if (!selVal && !manualVal) {
+            showToast("Please choose or enter your Table Number.", "error");
+            return;
+          }
+          try {
+            const res = await api.post(`/orders/${encodeURIComponent(orderId)}/arrive`, {
+              tableId: selVal || null,
+              tableNumber: manualVal || null,
+              qrToken: qrToken || undefined,
+              requestServing: true
+            });
+            if (res.session) {
+              saveSessionLocally(res.session);
+              renderTableSessionBanner(document.getElementById("qrBanner"));
+            }
+            showToast(`Confirmed at Table ${res.order.tableReference}! Kitchen notified.`, "success");
+            window.location.href = `order-details.html?id=${encodeURIComponent(orderId)}`;
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      } catch {}
+    }
+
+    async function ensureActiveTableSession(overrideTableId = "", overrideTableNum = "") {
+      const tId = overrideTableId || selectedTable.tableId || "";
+      const tNum = overrideTableNum || document.getElementById("manualTableNumberInput")?.value.trim() || selectedTable.tableNumber || "";
+      if (!tId && !tNum) {
+        throw new Error("Please select or enter your Table Number.");
+      }
+      if (dineInSession && dineInSession.restaurantId === restaurant.id
+          && (dineInSession.tableId === tId || dineInSession.tableNumber === tNum)) {
+        return dineInSession;
+      }
+      if (!qrToken) {
+        const qrTokRes = await api.get(`/public/restaurants/${encodeURIComponent(restaurant.id)}/common-qr`).catch(() => null);
+        if (qrTokRes?.token) qrToken = qrTokRes.token;
+      }
+      const sess = await api.post("/public/dine-in/sessions", {
+        qrToken: qrToken || undefined,
+        restaurantId: restaurant.id,
+        tableId: tId || null,
+        tableNumber: tNum || null,
+        sessionToken: dineInSession?.sessionSecret || undefined
+      });
+      saveSessionLocally(sess);
+      renderTableSessionBanner(document.getElementById("qrBanner"));
+      return sess;
+    }
+
+    document.getElementById("confirmTableBtn").addEventListener("click", async () => {
+      try {
+        const sess = await ensureActiveTableSession();
+        showToast(`Table ${sess.tableNumber} confirmed!`, "success");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
 
     async function loadSessionOrders() {
       if (!dineInSession) return;
       const box = document.getElementById("sessionOrdersList");
       try {
-        const orders = await api.get(`/public/dine-in/sessions/${encodeURIComponent(dineInSession.id)}/orders`);
+        const orders = await api.get(`/public/dine-in/sessions/${encodeURIComponent(dineInSession.id)}/orders`, {
+          headers: getSessionHeaders(),
+          noDedupe: true
+        });
         if (!orders || orders.length === 0) {
-          box.innerHTML = `<p class="small muted">No orders placed on this table session yet.</p>`;
+          box.innerHTML = `<p class="small muted">No confirmed paid orders on this table yet.</p>`;
           return;
         }
         box.innerHTML = orders.map(o => `
-          <div class="flex-between small" style="padding:0.4rem 0;border-top:1px solid var(--border);">
-            <span><strong>${escapeHtml(o.orderNumber)}</strong> (${o.itemsSnapshot?.length || 0} items)</span>
-            <span class="badge badge-amber">${escapeHtml(o.status)}</span>
-            <strong>${formatCurrency(o.total)}</strong>
+          <div class="flex-between small" style="padding:0.45rem 0;border-top:1px solid var(--border);gap:0.5rem;">
+            <span><strong>${escapeHtml(o.orderNumber)}</strong> • ${(o.itemsSnapshot || []).map(i => `${i.quantity}× ${escapeHtml(i.itemName)}`).join(", ")}</span>
+            <span class="flex-row" style="gap:0.45rem;">
+              <span class="badge ${statusBadgeClass(o.status)}">${escapeHtml(formatOrderStatus(o.status))}</span>
+              <strong>${formatCurrency(o.total)}</strong>
+              ${o.paymentStatus === "SUCCESS" || o.paymentStatus === "PARTIALLY_REFUNDED" || o.paymentStatus === "REFUNDED"
+                ? `<button type="button" class="btn btn-sm btn-outline guest-dl-bill-btn" data-id="${escapeHtml(o.id)}" data-num="${escapeHtml(o.orderNumber)}">Download Bill</button>`
+                : ""}
+            </span>
           </div>
         `).join("");
+        box.querySelectorAll(".guest-dl-bill-btn").forEach(btn => {
+          btn.addEventListener("click", async () => {
+            try {
+              await triggerAuthenticatedDownload(
+                `/public/dine-in/sessions/${encodeURIComponent(dineInSession.id)}/orders/${encodeURIComponent(btn.dataset.id)}/invoice`,
+                `foodspot-bill-${btn.dataset.num}.pdf`,
+                { headers: getSessionHeaders() }
+              );
+            } catch (err) {
+              showToast(err.message || "Could not download bill PDF", "error");
+            }
+          });
+        });
       } catch {}
     }
 
-    function renderPublicMenu(el, menu) {
-      const items = (menu.items || []).filter(i => i.availability === "AVAILABLE");
+    function renderPublicMenu(el, searchText = "") {
+      const q = searchText.trim().toLowerCase();
+      const items = allMenuItems.filter(i => !q || i.name.toLowerCase().includes(q) || (i.description || "").toLowerCase().includes(q));
       if (items.length === 0) {
-        renderEmpty(el, "No dishes currently available");
+        renderEmpty(el, "No dishes match your filter");
         return;
       }
       el.innerHTML = `<div class="grid grid-3">${items.map(item => {
         const img = imgWithFallback(item.imageUrl, "food");
+        const qty = localCart.get(item.id)?.qty || 0;
         return `
           <article class="card restaurant-card">
-            <img class="restaurant-card-img" src="${escapeHtml(img.src)}" alt="${escapeHtml(item.name)}" onerror="this.src='${escapeHtml(img.fallback)}'">
+            ${item.videoUrl
+              ? `<video src="${escapeHtml(item.videoUrl)}" controls muted playsinline preload="metadata" poster="${escapeHtml(img.src)}" style="width:100%;height:170px;object-fit:cover;background:#111;border-radius:10px 10px 0 0;"></video>`
+              : `<img class="restaurant-card-img" src="${escapeHtml(img.src)}" alt="${escapeHtml(item.name)}" onerror="this.src='${escapeHtml(img.fallback)}'">`}
             <div class="restaurant-card-body">
               <div class="flex-between">
                 <span class="veg-dot ${item.foodType === "NON_VEG" ? "non-veg" : ""}"></span>
@@ -144,44 +518,333 @@
               </div>
               <h3 style="margin:0;font-size:1.05rem;">${escapeHtml(item.name)}</h3>
               <p class="small muted" style="margin:0;">${escapeHtml(item.description || "")}</p>
-              <button class="btn btn-sm btn-primary qr-add-btn mt-1" data-id="${escapeHtml(item.id)}">Add to Order</button>
+              <p class="small muted" style="margin:0;">Prep ~${item.preparationTimeMinutes || 15} mins</p>
+              <div class="flex-between mt-1">
+                ${qty > 0 ? `
+                  <div class="flex-row" style="width:100%;justify-content:space-between;background:var(--primary-soft);border-radius:8px;padding:0.25rem 0.45rem;">
+                    <button type="button" class="btn btn-sm btn-outline qr-qty-dec" data-id="${escapeHtml(item.id)}" aria-label="Decrease">−</button>
+                    <strong style="font-size:1rem;">${qty} in order</strong>
+                    <button type="button" class="btn btn-sm btn-primary qr-qty-inc" data-id="${escapeHtml(item.id)}" aria-label="Increase">+</button>
+                  </div>
+                ` : `
+                  <button type="button" class="btn btn-sm btn-primary qr-qty-inc" data-id="${escapeHtml(item.id)}" style="width:100%;">+ Add</button>
+                `}
+              </div>
             </div>
           </article>`;
       }).join("")}</div>`;
 
-      el.querySelectorAll(".qr-add-btn").forEach(btn => {
-        btn.addEventListener("click", async () => {
-          if (!getCachedSession()) {
-            showToast("Please sign in to place your table order.", "error");
-            window.location.href = `login.html?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
-            return;
-          }
-          try {
-            await api.post("/cart/items", {
-              restaurantId: restaurant.id,
-              menuItemId: btn.dataset.id,
-              quantity: 1,
-              replaceExisting: true
-            });
-            showToast("Added to cart!", "success");
-          } catch (err) {
-            showToast(err.message, "error");
-          }
-        });
-      });
+      el.querySelectorAll(".qr-qty-inc").forEach(btn => btn.addEventListener("click", () => updateItemQty(btn.dataset.id, 1)));
+      el.querySelectorAll(".qr-qty-dec").forEach(btn => btn.addEventListener("click", () => updateItemQty(btn.dataset.id, -1)));
     }
+
+    document.getElementById("tableMenuSearch").addEventListener("input", (e) => {
+      renderPublicMenu(document.getElementById("publicMenuArea"), e.target.value);
+    });
+
+    document.getElementById("tableOpenPayBtn").addEventListener("click", async () => {
+      if (localCart.size === 0) {
+        showToast("Tap + Add on at least one dish first.", "error");
+        return;
+      }
+      pubCfg = await api.get("/public/config").catch(() => pubCfg);
+      const provider = pubCfg.paymentProvider;
+      const canPayOnline = provider === "RAZORPAY" || (provider === "DEMO_SANDBOX" && pubCfg.demoPaymentEnabled);
+      const paymentMethodValue = provider === "RAZORPAY" ? "ONLINE_RAZORPAY" : "DEMO_SANDBOX";
+
+      let subtotal = 0;
+      const linesHtml = [];
+      localCart.forEach(({ item, qty }) => {
+        const line = Number(item.price || 0) * qty;
+        subtotal += line;
+        linesHtml.push(`<div class="flex-between small" style="padding:0.25rem 0;"><span><strong>${qty}×</strong> ${escapeHtml(item.name)}</span><strong>${formatCurrency(line)}</strong></div>`);
+      });
+      const estTax = subtotal * ((Number(pubCfg.taxRatePercent ?? 5)) / 100);
+      const estTotal = subtotal + estTax;
+      const tableNumDefault = selectedTable.tableNumber || document.getElementById("manualTableNumberInput").value.trim() || dineInSession?.tableNumber || "";
+
+      openModal("Confirm Table Order & Pay", `
+        <form id="guestTablePayForm">
+          <div class="card mb-2" style="padding:0.75rem;background:#f8fafc;">
+            ${linesHtml.join("")}
+            <hr style="border:none;border-top:1px solid var(--border);margin:0.45rem 0;">
+            <div class="flex-between small"><span>Est. Tax (${Number(pubCfg.taxRatePercent ?? 5)}%)</span><span>${formatCurrency(estTax)}</span></div>
+            <div class="flex-between mt-1"><strong>Total Payable</strong><strong>${formatCurrency(estTotal)}</strong></div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="modalTableInput">Table Number *</label>
+              <input id="modalTableInput" class="form-control" value="${escapeHtml(tableNumDefault)}" placeholder="e.g. 4" required>
+            </div>
+            <div class="form-group">
+              <label for="modalGuestName">Your Name (Optional)</label>
+              <input id="modalGuestName" class="form-control" value="${escapeHtml(hasNonCustomerRole(getCachedSession()) ? "" : (getCachedSession()?.profile?.fullName || ""))}" placeholder="Table Guest">
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="modalGuestNote">Kitchen Note (Optional)</label>
+            <input id="modalGuestNote" class="form-control" placeholder="e.g. Less spicy, serve hot">
+          </div>
+
+          <div class="form-group">
+            <label>Choose Payment App / Gateway</label>
+            ${canPayOnline ? renderPaymentChannelSelector("GPAY", "tablePayChan") : `
+              <div class="notice-banner" style="margin:0;">
+                <strong>Online Payment Gateway Required:</strong> Razorpay keys have not been configured on the backend yet.
+              </div>
+            `}
+          </div>
+
+          <button id="guestPaySubmitBtn" type="submit" class="btn btn-primary" style="width:100%;" ${canPayOnline ? "" : "disabled"}>
+            ${canPayOnline ? `Pay ${formatCurrency(estTotal)} &amp; Send to Kitchen` : "Gateway Not Configured"}
+          </button>
+        </form>
+      `);
+
+      bindPaymentChannelRadios(document, "tablePayChan");
+
+      const renderPaidBillBanner = async (order, tableLabel, paymentChannel, downloadBillFn) => {
+        localCart.clear();
+        renderStickyBar();
+        renderPublicMenu(document.getElementById("publicMenuArea"), document.getElementById("tableMenuSearch").value);
+        const paidCard = document.getElementById("paidSuccessCard");
+        paidCard.style.display = "block";
+        paidCard.innerHTML = `
+          <div class="card" style="border-left:5px solid var(--accent);background:var(--accent-soft);">
+            <div class="flex-between">
+              <div>
+                <span class="badge badge-green">PAID VERIFIED · SENT TO KITCHEN</span>
+                <h2 style="margin:0.35rem 0;">Bill &amp; Confirmation — ${escapeHtml(order.orderNumber)} (Table ${escapeHtml(tableLabel)})</h2>
+                <p class="small muted" style="margin:0;">Invoice #${escapeHtml(order.invoiceNumber || order.orderNumber)} • Food will be served directly to Table ${escapeHtml(tableLabel)}.</p>
+              </div>
+              <div class="flex-row" style="gap:0.45rem;">
+                <button id="guestPaidDownloadBillBtn" type="button" class="btn btn-sm btn-primary">Download Bill PDF</button>
+                <button id="guestPaidPrintBillBtn" type="button" class="btn btn-sm btn-outline">Print</button>
+              </div>
+            </div>
+            <div class="card mt-1" style="background:#fff;padding:0.7rem 0.9rem;">
+              ${(order.itemsSnapshot || []).map(i => `
+                <div class="flex-between small" style="padding:0.2rem 0;">
+                  <span><strong>${i.quantity}×</strong> ${escapeHtml(i.itemName)}</span>
+                  <strong>${formatCurrency(i.lineTotal)}</strong>
+                </div>
+              `).join("")}
+              <hr style="border:none;border-top:1px solid var(--border);margin:0.4rem 0;">
+              <div class="flex-between small"><span>Subtotal</span><span>${formatCurrency(order.subtotal)}</span></div>
+              <div class="flex-between small"><span>GST Tax</span><span>${formatCurrency(order.tax)}</span></div>
+              <div class="flex-between mt-1"><strong>Total Paid (${escapeHtml(paymentChannel || "ONLINE")})</strong><strong>${formatCurrency(order.total)}</strong></div>
+            </div>
+          </div>`;
+        document.getElementById("guestPaidDownloadBillBtn")?.addEventListener("click", downloadBillFn);
+        document.getElementById("guestPaidPrintBillBtn")?.addEventListener("click", () => window.print());
+        await loadSessionOrders();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      };
+
+      const runAuthenticatedCompatCheckout = async (tableText, paymentChannel) => {
+        if (hasNonCustomerRole(getCachedSession())) {
+          throw new Error("Owner, Kitchen Staff, and Admin accounts cannot pay as a Customer. Sign out and use a Customer or Guest session.");
+        }
+        const entries = Array.from(localCart.values());
+        for (let idx = 0; idx < entries.length; idx++) {
+          const { item, qty } = entries[idx];
+          await api.post("/cart/items", {
+            restaurantId: restaurant.id,
+            menuItemId: item.id,
+            quantity: qty,
+            replaceExisting: idx === 0
+          });
+        }
+        const guestNote = document.getElementById("modalGuestNote").value.trim();
+        const maxDishPrep = Math.max(5, ...entries.map(v => Number(v.item?.preparationTimeMinutes || 15)));
+        const readyIstDate = new Date(Date.now() + (5.5 * 3600 + maxDishPrep * 60) * 1000);
+        const pad2 = n => String(n).padStart(2, "0");
+        const compatPickupHhMm = `${pad2(readyIstDate.getUTCHours())}:${pad2(readyIstDate.getUTCMinutes())}`;
+        const canTryDineIn = Boolean(pubCfg?.homeBundleEndpoint || qrToken);
+
+        let order;
+        if (canTryDineIn) {
+          try {
+            order = await api.post("/orders", {
+              orderType: "DINE_IN",
+              paymentMethod: paymentMethodValue,
+              paymentChannel,
+              tableNumber: tableText,
+              deliveryInstructions: guestNote || null,
+              source: "DIRECT",
+              idempotencyKey: "qtbl_" + crypto.randomUUID()
+            });
+          } catch (dineErr) {
+            if (!String(dineErr?.message || "").includes("qrToken")) {
+              throw dineErr;
+            }
+          }
+        }
+        if (!order) {
+          order = await api.post("/orders", {
+            orderType: "TAKEAWAY",
+            paymentMethod: paymentMethodValue,
+            paymentChannel,
+            tableNumber: tableText,
+            pickupTime: compatPickupHhMm,
+            deliveryInstructions: `[Table ${tableText}]${guestNote ? " " + guestNote : " Dining at table"}`,
+            source: "DIRECT",
+            idempotencyKey: "qtbl_tw_" + crypto.randomUUID()
+          });
+        }
+        const payInit = await api.post("/payments/create", {
+          orderId: order.id,
+          paymentMethod: paymentMethodValue,
+          paymentChannel,
+          idempotencyKey: "qpay_" + order.id
+        });
+        closeModal();
+        await launchGatewayCheckout({
+          order,
+          payInit,
+          paymentChannel,
+          verifyFn: (verifyPayload) => api.post("/payments/verify", verifyPayload),
+          onSuccess: () => renderPaidBillBanner(order, tableText, paymentChannel, async () => {
+            try {
+              await triggerAuthenticatedDownload(`/orders/${encodeURIComponent(order.id)}/invoice`, `foodspot-bill-${order.orderNumber}.pdf`);
+            } catch (dlErr) {
+              showToast(dlErr.message || "Could not download PDF bill", "error");
+            }
+          })
+        });
+      };
+
+      document.getElementById("guestTablePayForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!canPayOnline) return;
+        const submitBtn = document.getElementById("guestPaySubmitBtn");
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Preparing payment...";
+        const tableText = document.getElementById("modalTableInput").value.trim();
+        const paymentChannel = getSelectedPaymentChannel(document, "tablePayChan");
+
+        try {
+          if (!tableText) {
+            throw new Error("Please enter your Table Number.");
+          }
+          const matched = publicTables.find(t => t.tableNumber.toLowerCase() === tableText.toLowerCase() || (t.id === selectedTable.tableId && t.tableNumber === tableText));
+          const session = await ensureActiveTableSession(matched?.id || "", tableText);
+          const headers = { "X-Session-Token": session.sessionSecret };
+
+          const items = [];
+          localCart.forEach(({ item, qty }) => items.push({ menuItemId: item.id, quantity: qty }));
+
+          const order = await api.post(`/public/dine-in/sessions/${encodeURIComponent(session.id)}/orders`, {
+            items,
+            paymentMethod: paymentMethodValue,
+            paymentChannel,
+            guestName: document.getElementById("modalGuestName").value.trim() || null,
+            instructions: document.getElementById("modalGuestNote").value.trim() || null,
+            idempotencyKey: "gtbl_" + crypto.randomUUID()
+          }, { headers });
+
+          const payInit = await api.post(`/public/dine-in/sessions/${encodeURIComponent(session.id)}/payments/create`, {
+            orderId: order.id,
+            paymentMethod: paymentMethodValue,
+            paymentChannel,
+            idempotencyKey: "gpay_" + order.id
+          }, { headers });
+
+          closeModal();
+          await launchGatewayCheckout({
+            order,
+            payInit,
+            paymentChannel,
+            verifyFn: (verifyPayload) => api.post(
+              `/public/dine-in/sessions/${encodeURIComponent(session.id)}/payments/verify`,
+              verifyPayload,
+              { headers }
+            ),
+            onSuccess: () => renderPaidBillBanner(order, session.tableNumber || tableText, paymentChannel, async () => {
+              try {
+                await triggerAuthenticatedDownload(
+                  `/public/dine-in/sessions/${encodeURIComponent(session.id)}/orders/${encodeURIComponent(order.id)}/invoice`,
+                  `foodspot-bill-${order.orderNumber}.pdf`,
+                  { headers }
+                );
+              } catch (err) {
+                showToast(err.message || "Could not download PDF bill", "error");
+              }
+            })
+          });
+        } catch (err) {
+          const msg = String(err?.message || "");
+          const isLegacyBackendBlock = msg.includes("qrToken")
+            || msg.includes("Authentication required")
+            || err?.errorCode === "UNAUTHORIZED"
+            || err?.errorCode === "INTERNAL_ERROR";
+
+          if (isLegacyBackendBlock) {
+            try {
+              if (getCachedSession() && !hasNonCustomerRole(getCachedSession())) {
+                await runAuthenticatedCompatCheckout(tableText, paymentChannel);
+                return;
+              }
+              const formEl = document.getElementById("guestTablePayForm");
+              if (formEl && !document.getElementById("guestLegacyPrompt")) {
+                const promptBox = document.createElement("div");
+                promptBox.id = "guestLegacyPrompt";
+                promptBox.className = "notice-banner mb-2";
+                promptBox.style.borderColor = "var(--primary)";
+                promptBox.innerHTML = `
+                  <p class="small" style="margin:0 0 0.5rem;">
+                    <strong>1-Tap Verification Needed on Current Server:</strong> Zero-login table sessions finish activating as soon as <code>foodspot-web/backend</code> is redeployed on Render. Complete this order for Table ${escapeHtml(tableText)} now with 1-tap Google Sign In:
+                  </p>
+                  <button id="guestLegacyGoogleBtn" type="button" class="btn btn-sm btn-primary" style="width:100%;">Continue with Google (1 Tap) &amp; Pay ${formatCurrency(estTotal)}</button>
+                `;
+                formEl.prepend(promptBox);
+                promptBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                document.getElementById("guestLegacyGoogleBtn")?.addEventListener("click", async () => {
+                  const gb = document.getElementById("guestLegacyGoogleBtn");
+                  gb.disabled = true;
+                  gb.textContent = "Signing in & paying...";
+                  try {
+                    const sess = await loginWithGoogle();
+                    if (sess) await runAuthenticatedCompatCheckout(tableText, paymentChannel);
+                  } catch (e2) {
+                    showToast(mapAuthError ? mapAuthError(e2) : e2.message, "error");
+                  } finally {
+                    gb.disabled = false;
+                  }
+                });
+                return;
+              }
+            } catch (fallbackErr) {
+              showToast(fallbackErr.message, "error");
+              return;
+            }
+          }
+          showToast(msg || "Unable to start payment", "error");
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = `Pay ${formatCurrency(estTotal)} & Send to Kitchen`;
+        }
+      });
+    });
 
     document.getElementById("requestBillBtn").addEventListener("click", async () => {
       if (!dineInSession) return;
       try {
-        dineInSession = await api.post(`/public/dine-in/sessions/${encodeURIComponent(dineInSession.id)}/request-bill`, {});
-        document.getElementById("sessionInfoText").textContent = `Session ${dineInSession.id} • Status: ${dineInSession.sessionStatus}`;
-        showToast("Bill requested! Restaurant staff have been notified.", "success");
+        dineInSession = await api.post(`/public/dine-in/sessions/${encodeURIComponent(dineInSession.id)}/request-bill`, {}, {
+          headers: getSessionHeaders()
+        });
+        document.getElementById("sessionInfoText").textContent =
+          `Table ${dineInSession.tableNumber} • Status: ${dineInSession.sessionStatus}`;
+        showToast("Bill requested! Restaurant staff notified.", "success");
       } catch (err) {
         showToast(err.message, "error");
       }
     });
 
+    initSessionObserver("restaurants", {
+      onReady: () => loadAdvanceOrdersIfLoggedIn()
+    });
     initQrEntry();
   </script>
 </body>

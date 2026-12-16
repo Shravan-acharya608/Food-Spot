@@ -15,16 +15,44 @@ import {
   tryEnableFcmMessaging
 } from "./firebase-init.js";
 import { CONFIG } from "./config.js";
-import { api } from "./api.js";
+import { api, readSessionCache, writeSessionCache, clearFoodSpotCaches } from "./api.js";
 import { renderHeader, renderFooter, resolveDashboardLink, showToast } from "./ui.js";
 
 let cachedSession = null;
 
+export const NON_CUSTOMER_ROLES = [
+  "RESTAURANT_OWNER",
+  "RESTAURANT_MANAGER",
+  "KITCHEN_STAFF",
+  "PLATFORM_ADMIN",
+  "DELIVERY_PARTNER"
+];
+
+export function isCustomerAccount(session) {
+  const roles = session?.profile?.roles || [];
+  return roles.includes("CUSTOMER") && !roles.some(r => NON_CUSTOMER_ROLES.includes(r));
+}
+
+export function hasNonCustomerRole(session) {
+  const roles = session?.profile?.roles || [];
+  return roles.some(r => NON_CUSTOMER_ROLES.includes(r));
+}
+
+function hasRoleAccess(session, allowedRoles) {
+  if (!allowedRoles || allowedRoles.length === 0) return true;
+  const userRoles = session?.profile?.roles || [];
+  if (allowedRoles.includes("CUSTOMER")) {
+    return isCustomerAccount(session);
+  }
+  return allowedRoles.some(r => userRoles.includes(r)) || userRoles.includes("PLATFORM_ADMIN");
+}
+
 export function initSessionObserver(activePage = "", options = {}) {
   renderFooter();
+  renderHeader(null, activePage);
+  bindHeaderAuthActions();
 
   if (!auth) {
-    renderHeader(null, activePage);
     if (options.requireAuth) {
       showToast("Configure Firebase Web credentials in frontend/js/config.js first.", "error");
     }
@@ -43,7 +71,9 @@ export function initSessionObserver(activePage = "", options = {}) {
   onAuthStateChanged(auth, async (firebaseUser) => {
     if (!firebaseUser) {
       cachedSession = null;
+      clearFoodSpotCaches();
       renderHeader(null, activePage);
+      bindHeaderAuthActions();
       if (options.requireAuth) {
         const next = encodeURIComponent(window.location.pathname + window.location.search);
         window.location.href = `login.html?next=${next}`;
@@ -55,35 +85,56 @@ export function initSessionObserver(activePage = "", options = {}) {
       return;
     }
 
+    const sessionCacheKey = `session_${firebaseUser.uid}`;
+    const fastCached = readSessionCache(sessionCacheKey, 180_000);
+    let servedFromCache = false;
+
+    if (fastCached && fastCached.profile?.uid === firebaseUser.uid) {
+      cachedSession = fastCached;
+      renderHeader(fastCached, activePage);
+      bindHeaderLogout();
+      if (!hasRoleAccess(fastCached, options.allowedRoles)) {
+        showToast("You do not have access to this portal.", "error");
+        window.location.href = resolveDashboardLink(fastCached.profile?.roles || []);
+        return;
+      }
+      servedFromCache = true;
+      if (typeof options.onReady === "function") {
+        options.onReady(fastCached);
+      }
+    }
+
     try {
       const session = await api.get("/me");
       cachedSession = session;
+      writeSessionCache(sessionCacheKey, session);
       renderHeader(session, activePage);
       bindHeaderLogout();
 
-      if (options.allowedRoles && options.allowedRoles.length > 0) {
-        const userRoles = session.profile?.roles || [];
-        const hasAccess = options.allowedRoles.some(r => userRoles.includes(r)) || userRoles.includes("PLATFORM_ADMIN");
-        if (!hasAccess) {
-          showToast("You do not have access to this portal.", "error");
-          window.location.href = resolveDashboardLink(userRoles);
-          return;
-        }
+      if (!hasRoleAccess(session, options.allowedRoles)) {
+        showToast("You do not have access to this portal.", "error");
+        window.location.href = resolveDashboardLink(session.profile?.roles || []);
+        return;
       }
 
       tryEnableFcmMessaging((token) => api.post("/me/fcm-token", { token }));
 
-      if (typeof options.onReady === "function") {
+      if (!servedFromCache && typeof options.onReady === "function") {
         options.onReady(session);
       }
     } catch (err) {
       if (err.errorCode === "ACCOUNT_INACTIVE") {
+        clearFoodSpotCaches();
         renderHeader(null, activePage);
         showToast(err.message || "Your account is inactive.", "error");
         await signOut(auth);
-        if (typeof options.onReady === "function") {
+        if (!servedFromCache && typeof options.onReady === "function") {
           options.onReady(null);
         }
+        return;
+      }
+
+      if (servedFromCache) {
         return;
       }
 
@@ -117,11 +168,33 @@ function bindHeaderLogout() {
   });
 }
 
-export async function logoutUser() {
+function bindHeaderAuthActions() {
+  document.getElementById("headerGoogleBtn")?.addEventListener("click", async () => {
+    const btn = document.getElementById("headerGoogleBtn");
+    if (btn) btn.disabled = true;
+    try {
+      const session = await loginWithGoogle();
+      if (session) {
+        showToast("Signed in with Google! Welcome to FoodSpot.", "success");
+      }
+    } catch (err) {
+      showToast(mapAuthError(err), "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+}
+
+export async function signOutCurrentUserOnly() {
+  clearFoodSpotCaches();
   if (auth) {
-    await signOut(auth);
+    await signOut(auth).catch(() => {});
   }
   cachedSession = null;
+}
+
+export async function logoutUser() {
+  await signOutCurrentUserOnly();
   window.location.href = "index.html";
 }
 
@@ -131,21 +204,28 @@ export async function registerWithEmail({ fullName, email, phone, password, role
   await updateProfile(cred.user, { displayName: fullName });
   await sendEmailVerification(cred.user).catch(() => {});
 
-  // Sync profile + phone to Java backend (backend sets default CUSTOMER role securely)
-  await api.put("/me/profile", { fullName, phone });
-  if (roleChoice === "RESTAURANT_OWNER" || roleChoice === "DELIVERY_PARTNER") {
-    await api.post("/me/partner-onboarding", { requestedRole: roleChoice });
+  try {
+    // Sync profile + phone to Java backend (backend sets default CUSTOMER role securely)
+    await api.put("/me/profile", { fullName, phone });
+    if (roleChoice === "RESTAURANT_OWNER") {
+      await api.post("/me/partner-onboarding", { requestedRole: roleChoice });
+    }
+    clearFoodSpotCaches();
+    return api.get("/me");
+  } catch (err) {
+    await signOutCurrentUserOnly();
+    throw err;
   }
-  return api.get("/me");
 }
 
 export async function loginWithEmail(email, password) {
   if (!auth) throw new Error("Firebase client authentication is not configured");
+  clearFoodSpotCaches();
   await signInWithEmailAndPassword(auth, email, password);
   return api.get("/me");
 }
 
-export async function loginWithGoogle() {
+export async function loginWithGoogle(roleChoice = null) {
   if (!auth || !googleProvider) throw new Error("Firebase Google Sign-In is not configured");
   try {
     await signInWithPopup(auth, googleProvider);
@@ -156,6 +236,15 @@ export async function loginWithGoogle() {
     }
     throw err;
   }
+  if (roleChoice === "RESTAURANT_OWNER") {
+    try {
+      await api.post("/me/partner-onboarding", { requestedRole: "RESTAURANT_OWNER" });
+    } catch (err) {
+      await signOutCurrentUserOnly();
+      throw err;
+    }
+  }
+  clearFoodSpotCaches();
   return api.get("/me");
 }
 

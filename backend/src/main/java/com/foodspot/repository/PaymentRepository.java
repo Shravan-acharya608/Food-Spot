@@ -45,6 +45,12 @@ public class PaymentRepository {
         return list;
     }
 
+    public List<PaymentRecord> findPaymentsByRestaurantId(String restaurantId) {
+        List<PaymentRecord> list = support.getWhereEqual(PAYMENTS, "restaurantId", restaurantId, PaymentRecord.class);
+        list.sort(Comparator.comparingLong(PaymentRecord::getCreatedAt).reversed());
+        return list;
+    }
+
     public List<PaymentRecord> findAllPayments() {
         List<PaymentRecord> list = support.getAll(PAYMENTS, PaymentRecord.class);
         list.sort(Comparator.comparingLong(PaymentRecord::getCreatedAt).reversed());

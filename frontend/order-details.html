@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Order Details — FoodSpot</title>
+  <title>Order Details &amp; Live Tracking — FoodSpot</title>
   <link rel="stylesheet" href="css/styles.css">
   <link rel="stylesheet" href="css/dashboard.css">
 </head>
@@ -17,36 +17,103 @@
   <script type="module">
     import { initSessionObserver } from "./js/auth.js";
     import { api, triggerAuthenticatedDownload } from "./js/api.js";
-    import { escapeHtml, formatCurrency, formatDate, renderLoading, renderError, showToast } from "./js/ui.js";
+    import {
+      escapeHtml, formatCurrency, formatDate, formatTimeShort, formatOrderStatus,
+      statusBadgeClass, renderLoading, renderError, showToast
+    } from "./js/ui.js";
+    import {
+      renderPaymentChannelSelector, bindPaymentChannelRadios,
+      getSelectedPaymentChannel, launchGatewayCheckout
+    } from "./js/payment-ui.js";
 
     const orderId = new URLSearchParams(window.location.search).get("id");
+    let pollTimer = null;
+    let paymentInProgress = false;
 
-    async function loadOrder() {
+    async function loadOrder(silent = false) {
+      if (silent && paymentInProgress) return;
       const box = document.getElementById("orderDetailsContainer");
       if (!orderId) { renderError(box, "Missing order ID."); return; }
-      renderLoading(box, "Loading order status...");
+      if (!silent) renderLoading(box, "Loading order status...");
       try {
-        const data = await api.get(`/orders/${encodeURIComponent(orderId)}`);
+        const [data, pubCfg] = await Promise.all([
+          api.get(`/orders/${encodeURIComponent(orderId)}`),
+          api.get("/public/config").catch(() => ({}))
+        ]);
         const o = data.order;
         const history = data.statusHistory || [];
-        const canReview = o.status === "COMPLETED" || o.status === "DELIVERED";
+        const sched = data.preparationSchedule;
+        const isPaid = o.paymentStatus === "SUCCESS" || o.paymentStatus === "PARTIALLY_REFUNDED" || o.paymentStatus === "REFUNDED";
+        const canReview = isPaid && (o.status === "COMPLETED" || o.status === "DELIVERED" || o.status === "SERVED");
+        const isTerminal = ["COMPLETED", "DELIVERED", "CANCELLED", "REJECTED"].includes(o.status);
+        const canConfirmArrival = isPaid && o.advanceOrder && !o.arrivalConfirmed && !isTerminal;
+        const provider = pubCfg.paymentProvider;
+        const onlineSupported = provider === "RAZORPAY" || (provider === "DEMO_SANDBOX" && pubCfg.demoPaymentEnabled);
+        const canPayOnline = !isTerminal && o.paymentStatus !== "SUCCESS" && onlineSupported;
+
+        let tables = [];
+        if (canConfirmArrival) {
+          tables = await api.get(`/public/restaurants/${encodeURIComponent(o.restaurantId)}/tables`).catch(() => []);
+        }
+
+        const payStatusBadge = o.paymentStatus === "SUCCESS"
+          ? `<span class="badge badge-green">PAID VERIFIED</span>`
+          : `<span class="badge badge-red">${escapeHtml(o.status === "AWAITING_PAYMENT" ? "AWAITING ONLINE PAYMENT" : o.paymentStatus)}</span>`;
 
         box.innerHTML = `
           <div class="card mb-2">
             <div class="flex-between">
               <div>
-                <h1 style="margin:0;">${escapeHtml(o.orderNumber)}</h1>
+                <h1 style="margin:0;">${escapeHtml(o.orderNumber)} ${o.tableReference ? `• Table ${escapeHtml(o.tableReference)}` : ""}</h1>
                 <p class="small muted" style="margin:0.25rem 0;">${escapeHtml(o.restaurantName)} • ${escapeHtml(o.restaurantPhone || "")}</p>
               </div>
               <div class="flex-row">
-                <span class="badge badge-amber">${escapeHtml(o.status)}</span>
-                <span class="badge ${o.paymentStatus === "SUCCESS" ? "badge-green" : "badge-gray"}">${escapeHtml(o.paymentStatus)}</span>
+                <span class="badge ${statusBadgeClass(o.status)}">${escapeHtml(formatOrderStatus(o.status))}</span>
+                ${payStatusBadge}
               </div>
             </div>
-            ${data.deliveryOtpHint ? `<div class="notice-banner mt-2"><strong>Delivery OTP:</strong> Share OTP <strong>${escapeHtml(data.deliveryOtpHint)}</strong> with ${escapeHtml(data.deliveryPartnerName || "your delivery partner")} upon receiving your order.</div>` : ""}
-            ${o.kitchenDelayNote ? `<p class="small"><strong>Kitchen Update:</strong> ${escapeHtml(o.kitchenDelayNote)}</p>` : ""}
+
+            ${o.advanceOrder ? `
+              <div class="notice-banner mt-2" style="background:var(--secondary);border-color:var(--primary);color:var(--text);">
+                <strong>En-Route Booking (Today · IST):</strong>
+                Expected Arrival: <strong>${o.expectedArrivalAt ? formatTimeShort(o.expectedArrivalAt) : escapeHtml(o.expectedArrivalDisplay || "—")}</strong> •
+                Scheduled Prep Start: <strong>${formatTimeShort(o.scheduledPrepStartAt)}</strong> •
+                Estimated Ready: <strong>${formatTimeShort(o.estimatedReadyAt)}</strong>
+                ${o.arrivalConfirmed ? ` • <span class="badge badge-green">Seated at Table ${escapeHtml(o.tableReference)}</span>` : ""}
+              </div>` : ""}
+
+            ${canConfirmArrival ? `
+              <div class="card mt-2" style="background:var(--accent-soft);border-color:var(--accent);">
+                <h3 style="margin-top:0;">Reached ${escapeHtml(o.restaurantName)}?</h3>
+                <p class="small muted">Scan any table QR using the homepage scanner or select your Table Number below so kitchen serves your pre-paid food to your table.</p>
+                <div class="flex-row">
+                  <select id="arrivalTableSel" class="form-control" style="max-width:240px;">
+                    <option value="">-- Choose Your Table --</option>
+                    ${tables.map(t => `<option value="${escapeHtml(t.id)}" ${t.status === "UNAVAILABLE" || t.status === "CLEANING" ? "disabled" : ""}>Table ${escapeHtml(t.tableNumber)} (${escapeHtml(t.section || "Main")}) — ${escapeHtml(t.status)}</option>`).join("")}
+                  </select>
+                  <button id="confirmArrivalBtn" class="btn btn-accent btn-sm">Confirm Table &amp; Serve Food</button>
+                  <a href="index.html#tableScannerSection" class="btn btn-outline btn-sm">📷 Scan Table QR</a>
+                </div>
+              </div>` : ""}
+
+            ${!isPaid && !isTerminal ? `
+              <div id="pay" class="card mt-2" style="border-left:5px solid var(--primary);background:var(--secondary);">
+                <div>
+                  <h3 style="margin:0;">${o.paymentStatus === "FAILED" ? "Payment Failed — Retry Verified Online Payment" : "Complete Online Payment to Confirm Order"}</h3>
+                  <p class="small muted" style="margin:0.2rem 0 0.65rem;">Kitchen preparation &amp; your official bill begin only after gateway verification of <strong>${formatCurrency(o.total)}</strong>.</p>
+                </div>
+                ${canPayOnline ? `
+                  <div class="mb-2">${renderPaymentChannelSelector(o.paymentChannel || "GPAY", "odPayChan")}</div>
+                  <button id="payOnlineNowBtn" class="btn btn-primary btn-sm">
+                    ${provider === "DEMO_SANDBOX" ? "Verify in Sandbox Mode" : `Pay ${formatCurrency(o.total)} Online`}
+                  </button>
+                ` : `<span class="badge badge-red">Gateway Unconfigured</span>`}
+              </div>` : ""}
+
+            ${o.kitchenDelayNote ? `<p class="small" style="color:var(--primary);"><strong>Kitchen Update:</strong> ${escapeHtml(o.kitchenDelayNote)}</p>` : ""}
             <div class="flex-row mt-2">
-              <button id="dlInvBtn" class="btn btn-sm btn-outline">Download Invoice PDF</button>
+              ${isPaid ? `<button id="dlInvBtn" class="btn btn-sm btn-primary">Download Verified Bill PDF</button>` : ""}
+              ${isPaid ? `<button id="printBillBtn" type="button" class="btn btn-sm btn-outline">Print Bill</button>` : ""}
               <button id="reorderBtn" class="btn btn-sm btn-secondary">Reorder</button>
               ${data.cancellable ? `<button id="cancelOrderBtn" class="btn btn-sm btn-danger">Cancel Order</button>` : ""}
               <a href="support.html?orderId=${encodeURIComponent(o.id)}&restaurantId=${encodeURIComponent(o.restaurantId)}" class="btn btn-sm btn-outline">Need Help?</a>
@@ -81,12 +148,15 @@
               <div class="timeline">
                 ${history.map(h => `
                   <div class="timeline-item small">
-                    <strong>${escapeHtml(h.newStatus)}</strong>
+                    <strong>${escapeHtml(formatOrderStatus(h.newStatus))}</strong>
                     <div class="muted">${formatDate(h.timestamp)} ${h.reason ? `• ${escapeHtml(h.reason)}` : ""}</div>
                   </div>
                 `).join("")}
               </div>
-              <p class="small muted mt-2">Estimated Prep Time: ~${o.estimatedPreparationTimeMinutes} mins</p>
+              <p class="small muted mt-2">
+                Estimated Prep Time: ~${o.estimatedPreparationTimeMinutes} mins
+                ${sched ? `<br>Scheduled Prep Window: ${formatTimeShort(sched.scheduledPrepStartAt)} → ${formatTimeShort(sched.estimatedReadyAt)}` : ""}
+              </p>
             </section>
           </div>
 
@@ -113,7 +183,62 @@
             </section>` : ""}
         `;
 
-        document.getElementById("dlInvBtn").addEventListener("click", () =>
+        bindPaymentChannelRadios(document, "odPayChan");
+        document.getElementById("payOnlineNowBtn")?.addEventListener("click", async () => {
+          const payBtn = document.getElementById("payOnlineNowBtn");
+          const chosenMethod = provider === "RAZORPAY" ? "ONLINE_RAZORPAY" : "DEMO_SANDBOX";
+          const paymentChannel = getSelectedPaymentChannel(document, "odPayChan");
+          payBtn.disabled = true;
+          paymentInProgress = true;
+          try {
+            const payInit = await api.post("/payments/create", {
+              orderId: o.id,
+              paymentMethod: chosenMethod,
+              paymentChannel,
+              idempotencyKey: "pay_" + o.id + "_" + Date.now()
+            });
+            await launchGatewayCheckout({
+              order: o,
+              payInit,
+              paymentChannel,
+              verifyFn: (verifyPayload) => api.post("/payments/verify", verifyPayload),
+              onSuccess: () => {
+                paymentInProgress = false;
+                loadOrder();
+              },
+              onIncompleteOrFailed: () => {
+                paymentInProgress = false;
+                payBtn.disabled = false;
+              }
+            });
+          } catch (err) {
+            paymentInProgress = false;
+            payBtn.disabled = false;
+            showToast(err.message, "error");
+          }
+        });
+
+        document.getElementById("printBillBtn")?.addEventListener("click", () => window.print());
+
+        document.getElementById("confirmArrivalBtn")?.addEventListener("click", async () => {
+          const tableId = document.getElementById("arrivalTableSel").value;
+          if (!tableId) {
+            showToast("Please select your table number first.", "error");
+            return;
+          }
+          try {
+            const res = await api.post(`/orders/${o.id}/arrive`, { tableId, requestServing: true });
+            if (res.session) {
+              sessionStorage.setItem("foodspot_dine_in_session", JSON.stringify(res.session));
+            }
+            showToast(`Arrival confirmed at Table ${res.order.tableReference}!`, "success");
+            loadOrder();
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+
+        document.getElementById("dlInvBtn")?.addEventListener("click", () =>
           triggerAuthenticatedDownload(`/orders/${o.id}/invoice`, `invoice-${o.orderNumber}.pdf`));
         document.getElementById("reorderBtn").addEventListener("click", async () => {
           await api.post(`/orders/${o.id}/reorder`, {});
@@ -141,14 +266,24 @@
             showToast(err.message, "error");
           }
         });
+
+        if (isTerminal && pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
       } catch (err) {
-        renderError(box, err.message, loadOrder);
+        if (!silent) renderError(box, err.message, loadOrder);
       }
     }
 
     initSessionObserver("orders", {
       requireAuth: true,
-      onReady: (s) => { if (s) loadOrder(); }
+      onReady: (s) => {
+        if (!s) return;
+        loadOrder();
+        if (pollTimer) clearInterval(pollTimer);
+        pollTimer = setInterval(() => loadOrder(true), 5000);
+      }
     });
   </script>
 </body>

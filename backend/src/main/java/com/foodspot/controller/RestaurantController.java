@@ -1,17 +1,22 @@
 package com.foodspot.controller;
 
 import com.foodspot.dto.ApiResponse;
+import com.foodspot.dto.PayoutSetupRequest;
 import com.foodspot.dto.RestaurantRequest;
 import com.foodspot.dto.StaffAssignRequest;
+import com.foodspot.dto.UpiLookupRequest;
 import com.foodspot.model.OrderSource;
 import com.foodspot.model.Restaurant;
 import com.foodspot.model.StaffMember;
 import com.foodspot.security.AuthenticatedUser;
 import com.foodspot.security.PermissionGuard;
+import com.foodspot.service.PayoutSetupService;
 import com.foodspot.service.QrService;
 import com.foodspot.service.RestaurantService;
 import com.foodspot.service.StaffService;
+import com.foodspot.service.WhatsAppChatbotService;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -23,17 +28,26 @@ public class RestaurantController {
     private final RestaurantService restaurantService;
     private final StaffService staffService;
     private final QrService qrService;
+    private final WhatsAppChatbotService whatsAppChatbotService;
     private final PermissionGuard permissionGuard;
+    private PayoutSetupService payoutSetupService;
 
     public RestaurantController(
             RestaurantService restaurantService,
             StaffService staffService,
             QrService qrService,
+            WhatsAppChatbotService whatsAppChatbotService,
             PermissionGuard permissionGuard) {
         this.restaurantService = restaurantService;
         this.staffService = staffService;
         this.qrService = qrService;
+        this.whatsAppChatbotService = whatsAppChatbotService;
         this.permissionGuard = permissionGuard;
+    }
+
+    @Autowired(required = false)
+    public void setPayoutSetupService(PayoutSetupService payoutSetupService) {
+        this.payoutSetupService = payoutSetupService;
     }
 
     @GetMapping("/api/restaurants")
@@ -41,6 +55,7 @@ public class RestaurantController {
             @RequestParam(required = false) String query,
             @RequestParam(required = false) String cuisine,
             @RequestParam(required = false) String location,
+            @RequestParam(required = false) String vendorType,
             @RequestParam(required = false) Boolean vegOnly,
             @RequestParam(required = false) String priceTier,
             @RequestParam(required = false) Double minRating,
@@ -50,16 +65,19 @@ public class RestaurantController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "12") int size) {
         return ApiResponse.ok(restaurantService.discoverPublicRestaurants(
-                query, cuisine, location, vegOnly, priceTier, minRating, deliveryAvailable, openNow, sortBy, page, size));
+                query, cuisine, location, vendorType, vegOnly, priceTier, minRating, deliveryAvailable, openNow, sortBy, page, size));
     }
 
     @GetMapping("/api/restaurants/{restaurantId}")
     public ApiResponse<Map<String, Object>> getPublicRestaurant(@PathVariable String restaurantId) {
         Restaurant r = restaurantService.getPublicById(restaurantId);
-        return ApiResponse.ok(Map.of(
-                "restaurant", r,
-                "acceptingOrders", restaurantService.isAcceptingOrdersNow(r)
-        ));
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("restaurant", r);
+        out.put("acceptingOrders", restaurantService.isAcceptingOrdersNow(r));
+        out.put("whatsappLink", whatsAppChatbotService.buildRestaurantWhatsAppLink(r));
+        String qrTok = qrService.getPublicCommonQrToken(r.getId());
+        if (qrTok != null) out.put("commonQrToken", qrTok);
+        return ApiResponse.ok(out);
     }
 
     @GetMapping("/api/restaurants/slug/{slug}")
@@ -72,10 +90,13 @@ public class RestaurantController {
             parsed = OrderSource.valueOf(source.trim().toUpperCase());
         } catch (Exception ignored) {}
         qrService.recordEvent(r.getId(), null, null, "PAGE_VISIT", parsed, null);
-        return ApiResponse.ok(Map.of(
-                "restaurant", r,
-                "acceptingOrders", restaurantService.isAcceptingOrdersNow(r)
-        ));
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("restaurant", r);
+        out.put("acceptingOrders", restaurantService.isAcceptingOrdersNow(r));
+        out.put("whatsappLink", whatsAppChatbotService.buildRestaurantWhatsAppLink(r));
+        String qrTok = qrService.getPublicCommonQrToken(r.getId());
+        if (qrTok != null) out.put("commonQrToken", qrTok);
+        return ApiResponse.ok(out);
     }
 
     @PostMapping("/api/restaurants")
@@ -122,5 +143,38 @@ public class RestaurantController {
     public ApiResponse<Void> removeStaff(@PathVariable String restaurantId, @PathVariable String staffUid) {
         staffService.removeStaff(permissionGuard.currentUser(), restaurantId, staffUid);
         return ApiResponse.ok("Staff member removed", null);
+    }
+
+    @GetMapping("/api/owner/restaurants/{restaurantId}/payout")
+    public ApiResponse<Map<String, Object>> getPayoutSetup(@PathVariable String restaurantId) {
+        return ApiResponse.ok(payoutSetupService.getOwnerPayoutView(permissionGuard.currentUser(), restaurantId));
+    }
+
+    @PutMapping("/api/owner/restaurants/{restaurantId}/payout")
+    public ApiResponse<Map<String, Object>> savePayoutSetup(
+            @PathVariable String restaurantId,
+            @Valid @RequestBody PayoutSetupRequest req) {
+        return ApiResponse.ok("Bank & direct payout details saved",
+                payoutSetupService.saveOwnerPayoutSetup(permissionGuard.currentUser(), restaurantId, req));
+    }
+
+    @PostMapping("/api/owner/restaurants/{restaurantId}/payout/register-route")
+    public ApiResponse<Map<String, Object>> registerRouteAccount(@PathVariable String restaurantId) {
+        return ApiResponse.ok("Razorpay Route direct bank account linked",
+                payoutSetupService.registerRazorpayRouteAccount(permissionGuard.currentUser(), restaurantId));
+    }
+
+    @PostMapping("/api/owner/restaurants/{restaurantId}/payout/lookup-upi")
+    public ApiResponse<Map<String, Object>> lookupOwnerUpi(
+            @PathVariable String restaurantId,
+            @Valid @RequestBody UpiLookupRequest req) {
+        return ApiResponse.ok("UPI lookup completed",
+                payoutSetupService.lookupUpiByMobile(permissionGuard.currentUser(), restaurantId, req));
+    }
+
+    @PostMapping("/api/owner/payout/lookup-upi")
+    public ApiResponse<Map<String, Object>> lookupOwnerUpiOnboarding(@Valid @RequestBody UpiLookupRequest req) {
+        return ApiResponse.ok("UPI lookup completed",
+                payoutSetupService.lookupUpiByMobile(permissionGuard.currentUser(), null, req));
     }
 }

@@ -8,6 +8,7 @@ public class OrderStatusUpdateRequest {
     private OrderStatus status;
     private String reason;
     private Integer estimatedPreparationTimeMinutes;
+    private Integer delayMinutes;
     private String kitchenDelayNote;
     private String unavailableIngredientNote;
 
@@ -17,6 +18,8 @@ public class OrderStatusUpdateRequest {
     public void setReason(String reason) { this.reason = reason; }
     public Integer getEstimatedPreparationTimeMinutes() { return estimatedPreparationTimeMinutes; }
     public void setEstimatedPreparationTimeMinutes(Integer estimatedPreparationTimeMinutes) { this.estimatedPreparationTimeMinutes = estimatedPreparationTimeMinutes; }
+    public Integer getDelayMinutes() { return delayMinutes; }
+    public void setDelayMinutes(Integer delayMinutes) { this.delayMinutes = delayMinutes; }
     public String getKitchenDelayNote() { return kitchenDelayNote; }
     public void setKitchenDelayNote(String kitchenDelayNote) { this.kitchenDelayNote = kitchenDelayNote; }
     public String getUnavailableIngredientNote() { return unavailableIngredientNote; }

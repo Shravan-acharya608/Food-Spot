@@ -4,6 +4,7 @@ import com.foodspot.dto.ApiResponse;
 import com.foodspot.dto.CartItemAddRequest;
 import com.foodspot.dto.CartItemUpdateRequest;
 import com.foodspot.model.OrderType;
+import com.foodspot.security.AuthenticatedUser;
 import com.foodspot.security.PermissionGuard;
 import com.foodspot.service.CartService;
 import jakarta.validation.Valid;
@@ -25,29 +26,39 @@ public class CartController {
 
     @GetMapping
     public ApiResponse<Map<String, Object>> getCart(@RequestParam(defaultValue = "DELIVERY") OrderType orderType) {
-        return ApiResponse.ok(cartService.getCartSummary(permissionGuard.currentUser().getUid(), orderType));
+        AuthenticatedUser user = permissionGuard.currentUser();
+        permissionGuard.requireCustomerOnly(user);
+        return ApiResponse.ok(cartService.getCartSummary(user.getUid(), orderType));
     }
 
     @PostMapping("/items")
     public ApiResponse<Map<String, Object>> addItem(@Valid @RequestBody CartItemAddRequest req) {
-        return ApiResponse.ok("Added to cart", cartService.addItem(permissionGuard.currentUser().getUid(), req));
+        AuthenticatedUser user = permissionGuard.currentUser();
+        permissionGuard.requireCustomerOnly(user);
+        return ApiResponse.ok("Added to cart", cartService.addItem(user.getUid(), req));
     }
 
     @PutMapping("/items/{itemId}")
     public ApiResponse<Map<String, Object>> updateItem(
             @PathVariable String itemId,
             @Valid @RequestBody CartItemUpdateRequest req) {
-        return ApiResponse.ok("Cart updated", cartService.updateItem(permissionGuard.currentUser().getUid(), itemId, req));
+        AuthenticatedUser user = permissionGuard.currentUser();
+        permissionGuard.requireCustomerOnly(user);
+        return ApiResponse.ok("Cart updated", cartService.updateItem(user.getUid(), itemId, req));
     }
 
     @DeleteMapping("/items/{itemId}")
     public ApiResponse<Map<String, Object>> removeItem(@PathVariable String itemId) {
-        return ApiResponse.ok("Item removed", cartService.removeItem(permissionGuard.currentUser().getUid(), itemId));
+        AuthenticatedUser user = permissionGuard.currentUser();
+        permissionGuard.requireCustomerOnly(user);
+        return ApiResponse.ok("Item removed", cartService.removeItem(user.getUid(), itemId));
     }
 
     @DeleteMapping
     public ApiResponse<Void> clearCart() {
-        cartService.clearCart(permissionGuard.currentUser().getUid());
+        AuthenticatedUser user = permissionGuard.currentUser();
+        permissionGuard.requireCustomerOnly(user);
+        cartService.clearCart(user.getUid());
         return ApiResponse.ok("Cart cleared", null);
     }
 }

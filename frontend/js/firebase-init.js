@@ -17,18 +17,16 @@ import {
   signOut,
   updateProfile
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
-import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 
 let app = null;
 let auth = null;
-let db = null;
+const db = null;
 let googleProvider = null;
 
 if (isFirebaseClientConfigured()) {
   app = initializeApp(CONFIG.FIREBASE_CONFIG);
   auth = getAuth(app);
   setPersistence(auth, browserLocalPersistence).catch(() => {});
-  db = getFirestore(app);
   googleProvider = new GoogleAuthProvider();
   googleProvider.setCustomParameters({ prompt: "select_account" });
 }

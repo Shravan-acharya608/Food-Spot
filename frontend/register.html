@@ -12,7 +12,7 @@
   <main class="container section" style="max-width:520px;">
     <div class="card">
       <h1 style="margin-top:0;">Create your FoodSpot account</h1>
-      <p class="muted small">Order food, reserve tables, or onboard as a restaurant owner or delivery partner.</p>
+      <p class="muted small">Order food by Table QR or Pre-Order on the way, or onboard as a Restaurant Owner.</p>
 
       <button id="googleRegBtn" type="button" class="btn btn-google mb-2">
         <span>Continue with Google</span>
@@ -38,10 +38,10 @@
         <div class="form-group">
           <label for="regRole">Account Type</label>
           <select id="regRole" class="form-control">
-            <option value="CUSTOMER">Customer (Order Food &amp; Reserve Tables)</option>
-            <option value="RESTAURANT_OWNER">Restaurant Owner (Register &amp; Manage Restaurant)</option>
-            <option value="DELIVERY_PARTNER">Delivery Partner</option>
+            <option value="CUSTOMER">Customer (Scan Table QR &amp; Pre-Order Food)</option>
+            <option value="RESTAURANT_OWNER">Restaurant Owner (Manage Menu, QRs, Kitchen &amp; Orders)</option>
           </select>
+          <p class="small muted" style="margin:0.3rem 0 0;">One account can only be a Customer OR a Restaurant Owner — not both.</p>
         </div>
         <div class="form-row">
           <div class="form-group">
@@ -106,9 +106,10 @@
 
     document.getElementById("googleRegBtn").addEventListener("click", async () => {
       try {
-        const session = await loginWithGoogle();
+        const chosenRole = document.getElementById("regRole").value;
+        const session = await loginWithGoogle(chosenRole === "RESTAURANT_OWNER" ? "RESTAURANT_OWNER" : null);
         if (session) {
-          showToast("Signed in with Google!", "success");
+          showToast(chosenRole === "RESTAURANT_OWNER" ? "Owner account created! Register your venue next." : "Signed in with Google!", "success");
           window.location.href = resolveDashboardLink(session.profile?.roles || []);
         }
       } catch (err) {

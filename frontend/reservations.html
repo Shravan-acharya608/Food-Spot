@@ -23,7 +23,7 @@
   <script type="module">
     import { initSessionObserver } from "./js/auth.js";
     import { api } from "./js/api.js";
-    import { escapeHtml, renderSidebar, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+    import { escapeHtml, renderSidebar, renderLoading, renderEmpty, openModal, closeModal, showToast } from "./js/ui.js";
 
     renderSidebar("customerSidebar", [
       { href: "customer-dashboard.html", label: "Overview", icon: "🏠" },
@@ -45,15 +45,61 @@
           <div class="flex-between">
             <div>
               <h3 style="margin:0;">${escapeHtml(r.restaurantName)} (${escapeHtml(r.reservationCode)})</h3>
-              <p class="small muted" style="margin:0.2rem 0;">${escapeHtml(r.date)} at ${escapeHtml(r.time)} • ${r.guestCount} guests • Table ${escapeHtml(r.tableNumber)}</p>
+              <p class="small muted" style="margin:0.2rem 0;">${escapeHtml(r.date)} at ${escapeHtml(r.time)} • ${r.guestCount} guests • Table ${escapeHtml(r.tableNumber)} (${escapeHtml(r.seatingPreference || "Indoor")})</p>
+              ${r.specialRequests ? `<p class="small muted" style="margin:0;">Requests: ${escapeHtml(r.specialRequests)}</p>` : ""}
             </div>
             <div class="flex-row">
               <span class="badge badge-green">${escapeHtml(r.status)}</span>
-              ${(r.status === "PENDING" || r.status === "CONFIRMED") ? `<button class="btn btn-sm btn-outline cancel-res-btn" data-id="${escapeHtml(r.id)}">Cancel</button>` : ""}
+              ${(r.status === "PENDING" || r.status === "CONFIRMED") ? `
+                <a href="restaurant-details.html?id=${encodeURIComponent(r.restaurantId)}" class="btn btn-sm btn-primary">Pre-Order Food</a>
+                <button class="btn btn-sm btn-secondary mod-res-btn" data-id="${escapeHtml(r.id)}">Modify</button>
+                <button class="btn btn-sm btn-outline cancel-res-btn" data-id="${escapeHtml(r.id)}">Cancel</button>
+              ` : ""}
             </div>
           </div>
         </article>
       `).join("")}</div>`;
+
+      box.querySelectorAll(".mod-res-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const r = list.find(x => x.id === btn.dataset.id);
+          if (!r) return;
+          openModal(`Modify Reservation ${r.reservationCode}`, `
+            <form id="modResForm">
+              <div class="form-row">
+                <div class="form-group"><label>Date</label><input id="mrDate" class="form-control" type="date" value="${escapeHtml(r.date)}" required></div>
+                <div class="form-group"><label>Time</label><input id="mrTime" class="form-control" type="time" value="${escapeHtml(r.time)}" required></div>
+                <div class="form-group"><label>Guests</label><input id="mrGuests" class="form-control" type="number" min="1" max="20" value="${r.guestCount}" required></div>
+              </div>
+              <div class="form-group"><label>Seating Preference</label>
+                <select id="mrSeating" class="form-control">
+                  ${["Indoor", "Outdoor", "Window", "Family Section"].map(s => `<option value="${s}" ${r.seatingPreference === s ? "selected" : ""}>${s}</option>`).join("")}
+                </select>
+              </div>
+              <div class="form-group"><label>Special Requests</label><input id="mrReq" class="form-control" value="${escapeHtml(r.specialRequests || "")}"></div>
+              <button type="submit" class="btn btn-primary" style="width:100%;">Save Changes</button>
+            </form>
+          `);
+          document.getElementById("modResForm").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            try {
+              await api.patch(`/reservations/${r.id}/status`, {
+                status: r.status,
+                date: document.getElementById("mrDate").value,
+                time: document.getElementById("mrTime").value,
+                guestCount: Number(document.getElementById("mrGuests").value),
+                seatingPreference: document.getElementById("mrSeating").value,
+                specialRequests: document.getElementById("mrReq").value.trim()
+              });
+              closeModal();
+              showToast("Reservation modified!", "success");
+              load();
+            } catch (err) {
+              showToast(err.message, "error");
+            }
+          });
+        });
+      });
 
       box.querySelectorAll(".cancel-res-btn").forEach(btn => {
         btn.addEventListener("click", async () => {
@@ -64,7 +110,7 @@
       });
     }
 
-    initSessionObserver("dashboard", { requireAuth: true, onReady: (s) => { if (s) load(); } });
+    initSessionObserver("dashboard", { requireAuth: true, allowedRoles: ["CUSTOMER"], onReady: (s) => { if (s) load(); } });
   </script>
 </body>
 </html>

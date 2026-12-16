@@ -29,16 +29,27 @@ Java 21 Spring Boot REST API
 - **Frontend:** HTML5, CSS3 (Flexbox + Grid), Vanilla JS ES Modules, Firebase JS SDK 10.12.5, Fetch API.
 - **Firebase Spark Free-Plan Compatible:**
   - Uses **Firebase Authentication**, **Cloud Firestore**, **Firebase Hosting**, and **Firebase Cloud Messaging (FCM)**.
-  - **No Cloud Functions**, **no Firebase Storage** (external/configurable image URLs used instead), **no paid extensions**, and **no Blaze billing required** for core operation.
+  - **No Cloud Functions** and **no Blaze billing required** for core operation. Dish photos can use external URLs, compressed uploaded images, or optional Firebase Storage (`storage.rules` provided).
+- **Smart Kitchen Assistant & Scheduling:**
+  - Capacity-aware overlapping preparation schedules (`preparationSchedules` collection) factoring customer arrival time, cook-entered dish prep times, item quantities, active kitchen workload, and cook busy buffers.
+  - Real-time KDS table & cards (`kitchen-dashboard.html`) with mobile browser Web Speech API voice announcements (`kitchen-voice.js`) and persisted `kitchenAnnouncements` log for missed instructions.
+- **Common QR Table Ordering & Advance Orders:**
+  - Single Common Restaurant QR code per venue; customers scan and select their table number manually with session isolation against unauthorized table assignment.
+  - Advance pre-orders with expected arrival times and QR/order-page arrival linking (preserving paid orders independently from reservation expiry).
+- **WhatsApp Business Cloud API Chatbot:**
+  - One common FoodSpot WhatsApp Business number with restaurant-specific deep links embedding `RESTAURANT:<restaurantId>`.
+  - Connected to the same Firestore database for menus, prices, availability, order drafts, payment initiation, reservations, order status, and direct FoodSpot website links.
 
-### Optional / External Credential Features (Honest Status)
-| Feature | Default / Free-Tier Behavior | Optional External Setup |
+### Production Architecture & Payment Readiness (Honest Status)
+| Feature | Production Rule | Required Setup |
 |---|---|---|
-| Online Payments | Runs in clearly labelled **Demo Sandbox Mode** (not a real charge) + Cash on Delivery / Cash at Restaurant | Configure `PAYMENT_GATEWAY_KEY_ID`, `PAYMENT_GATEWAY_KEY_SECRET`, `PAYMENT_WEBHOOK_SECRET` for Razorpay |
-| Custom Transactional Emails | Firebase Auth handles verification & password reset emails; in-app + FCM handle order alerts | Configure `EMAIL_API_URL`, `EMAIL_API_KEY`, `EMAIL_FROM` for an HTTPS email API |
-| Web Push (FCM) | In-app notification inbox always works | Configure `FCM_VAPID_KEY` in `frontend/js/config.js` |
-| Maps / Distance | Displays saved street addresses cleanly without broken map frames | Configure `MAPS_API_KEY` if you enable a paid map integration |
-| Phone OTP | Disabled by default (`PHONE_OTP_ENABLED=false`); phone numbers are not marked verified without real OTP | Enable Firebase Phone Auth (subject to Firebase SMS quotas/billing) |
+| **4 Core Roles** | `PLATFORM_ADMIN`, `RESTAURANT_OWNER` (with full inline Kitchen control), `KITCHEN_STAFF` (passive schedule & voice), `CUSTOMER` | Firebase Authentication + Firestore custom role enforcement in Spring Boot |
+| **Mandatory Online Payments** | Verified gateway payment via **Razorpay Checkout** (supports Razorpay UPI apps including GPay/PhonePe/Paytm, Cards & NetBanking) + HMAC webhooks. Unpaid orders NEVER enter kitchen queues | Configure `PAYMENT_GATEWAY_KEY_ID`, `PAYMENT_GATEWAY_KEY_SECRET`, `PAYMENT_WEBHOOK_SECRET`; keep `DEMO_PAYMENT_ENABLED=false` in production |
+| **2 Separate QR Codes** | 1) **Public Restaurant QR** (`restaurant-details.html?slug=...`) for website/Google advance orders; 2) **Single Common Table QR** (`public-order.html?slug=...&qr=...`) printed on all tables | Set `QR_HMAC_SECRET` (>= 32 chars) & `FRONTEND_PUBLIC_URL` |
+| **Kitchen Scheduling & Voice** | `Asia/Kolkata` timezone default, dish-grouped consolidated announcements, automatic browser Web Speech API feed without required cooking clicks | Built-in (`firebaseConfig` RTDB signals optional fallback to 4s polling) |
+| **Custom Transactional Emails** | Firebase Auth handles verification & password reset emails; in-app + FCM handle order alerts | Optional: configure `EMAIL_API_URL`, `EMAIL_API_KEY`, `EMAIL_FROM` |
+| **Web Push (FCM)** | In-app notification inbox always works | Optional: configure `FCM_VAPID_KEY` in `frontend/js/config.js` |
+| **WhatsApp Business Chatbot** | Webhook + restaurant-specific `wa.me` deep links + awaiting-payment flow work via `/api/whatsapp/webhook` | Optional: configure `WHATSAPP_*` Meta Cloud API env vars |
 
 ---
 

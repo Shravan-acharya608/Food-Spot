@@ -76,7 +76,7 @@
         document.getElementById("prefOffers").checked = p.notificationPreferences?.offers !== false;
         document.getElementById("phoneStatusText").textContent = p.phoneVerified
           ? "Mobile verified via OTP"
-          : "Mobile not OTP-verified (SMS OTP verification is disabled by default on the Spark prototype).";
+          : "Phone number saved for order & reservation notifications";
 
         const payBox = document.getElementById("paymentHistoryBox");
         renderLoading(payBox, "Loading payment history...");
@@ -87,7 +87,7 @@
           payBox.innerHTML = payments.map(pay => `
             <div class="flex-between small" style="padding:0.55rem 0;border-bottom:1px solid var(--border);">
               <div>
-                <strong>${formatCurrency(pay.amount)}</strong> • ${escapeHtml(pay.gateway)} ${pay.demoTransaction ? "(Demo Mode)" : ""}
+                <strong>${formatCurrency(pay.amount)}</strong> • ${escapeHtml(pay.gateway)}${pay.upiTransactionRef ? ` (UTR ${escapeHtml(pay.upiTransactionRef)})` : ""}
                 <div class="muted">${formatDate(pay.createdAt)}</div>
               </div>
               <span class="badge ${pay.status === "SUCCESS" ? "badge-green" : "badge-amber"}">${escapeHtml(pay.status)}</span>

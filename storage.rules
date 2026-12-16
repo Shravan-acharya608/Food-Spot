@@ -1,0 +1,52 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Default deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidImageUpload() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|jpg|png|webp|gif)');
+    }
+
+    function isRestaurantOwnerOrMenuStaff(restaurantId) {
+      return isSignedIn()
+        && firestore.exists(/databases/(default)/documents/restaurants/$(restaurantId))
+        && (
+          firestore.get(/databases/(default)/documents/restaurants/$(restaurantId)).data.ownerUid == request.auth.uid
+          || (
+            firestore.exists(/databases/(default)/documents/restaurants/$(restaurantId)/staff/$(request.auth.uid))
+            && firestore.get(/databases/(default)/documents/restaurants/$(restaurantId)/staff/$(request.auth.uid)).data.active == true
+            && (
+              'MANAGE_MENU' in firestore.get(/databases/(default)/documents/restaurants/$(restaurantId)/staff/$(request.auth.uid)).data.permissions
+              || 'MANAGE_RESTAURANT_PROFILE' in firestore.get(/databases/(default)/documents/restaurants/$(restaurantId)/staff/$(request.auth.uid)).data.permissions
+            )
+          )
+        );
+    }
+
+    // Restaurant branding & dish photos: public read for menu display, owner/menu-staff only writes
+    match /restaurants/{restaurantId}/{allFiles=**} {
+      allow read: if true;
+      allow create, update: if isRestaurantOwnerOrMenuStaff(restaurantId) && isValidImageUpload();
+      allow delete: if isRestaurantOwnerOrMenuStaff(restaurantId);
+    }
+
+    // User profile avatars: owner-scoped read/write
+    match /users/{uid}/avatar/{fileName} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && request.auth.uid == uid && isValidImageUpload();
+      allow delete: if isSignedIn() && request.auth.uid == uid;
+    }
+  }
+}

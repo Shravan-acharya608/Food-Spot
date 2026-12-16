@@ -7,6 +7,7 @@
 @media (max-width: 960px) {
   .dashboard-layout {
     grid-template-columns: 1fr;
+    min-height: auto;
   }
 }
 
@@ -25,8 +26,17 @@
     border-bottom: 1px solid var(--border);
     flex-direction: row;
     overflow-x: auto;
-    padding: 0.75rem;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 0.65rem 0.75rem;
+    gap: 0.4rem;
   }
+  .dashboard-sidebar::-webkit-scrollbar { display: none; }
+  .dashboard-main { padding: 1rem 0.85rem; }
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.65rem; }
+  .kpi-card { padding: 0.85rem; }
+  .kpi-value { font-size: 1.3rem; }
+  .kds-grid { grid-template-columns: 1fr; }
 }
 
 .sidebar-link {
@@ -49,6 +59,8 @@
 .dashboard-main {
   padding: 1.5rem;
   min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 .kpi-grid {
@@ -94,7 +106,7 @@ table.data-table th {
 
 .kds-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
   gap: 1rem;
 }
 .kds-ticket {

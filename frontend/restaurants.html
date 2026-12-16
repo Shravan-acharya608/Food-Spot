@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Discover Restaurants — FoodSpot</title>
+  <link rel="preconnect" href="https://foodspot-backend-gt62.onrender.com" crossorigin>
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -12,8 +14,8 @@
   <main class="container section">
     <div class="section-header">
       <div>
-        <h1 style="margin:0;">Discover Approved Restaurants</h1>
-        <p class="muted small" style="margin:0.25rem 0 0;">Search by restaurant, cuisine, dish name, or location.</p>
+        <h1 style="margin:0;">Discover Approved Restaurants &amp; Street-Food Vendors</h1>
+        <p class="muted small" style="margin:0.25rem 0 0;">Search by venue, dish name, or area to pre-order for today or dine in.</p>
       </div>
     </div>
 
@@ -30,6 +32,16 @@
         <div class="form-group">
           <label for="fCuisine">Cuisine</label>
           <input id="fCuisine" class="form-control" type="text" placeholder="e.g. North Indian">
+        </div>
+        <div class="form-group">
+          <label for="fVendorType">Venue Type</label>
+          <select id="fVendorType" class="form-control">
+            <option value="">All Venues</option>
+            <option value="RESTAURANT">Restaurants</option>
+            <option value="HOTEL">Hotels</option>
+            <option value="CAFE">Cafés</option>
+            <option value="STREET_FOOD_VENDOR">Street-Food Vendors</option>
+          </select>
         </div>
         <div class="form-group">
           <label for="fPrice">Price Tier</label>
@@ -62,8 +74,8 @@
       <div class="flex-between">
         <div class="flex-row">
           <label class="small"><input id="fVegOnly" type="checkbox"> Veg Only</label>
-          <label class="small"><input id="fDelivery" type="checkbox"> Delivery Available</label>
           <label class="small"><input id="fOpenNow" type="checkbox"> Open Now</label>
+          <input id="fDelivery" type="hidden" value="false">
         </div>
         <div class="flex-row">
           <button type="button" id="resetFiltersBtn" class="btn btn-sm btn-outline">Reset</button>
@@ -91,8 +103,8 @@
     document.getElementById("fQuery").value = params.get("query") || "";
     document.getElementById("fLocation").value = params.get("location") || "";
     document.getElementById("fCuisine").value = params.get("cuisine") || "";
+    if (params.get("vendorType")) document.getElementById("fVendorType").value = params.get("vendorType");
     document.getElementById("fVegOnly").checked = params.get("vegOnly") === "true";
-    document.getElementById("fDelivery").checked = params.get("deliveryAvailable") === "true";
     document.getElementById("fOpenNow").checked = params.get("openNow") === "true";
     if (params.get("sortBy")) document.getElementById("fSort").value = params.get("sortBy");
 
@@ -109,11 +121,11 @@
       if (val("fQuery")) qs.set("query", val("fQuery"));
       if (val("fLocation")) qs.set("location", val("fLocation"));
       if (val("fCuisine")) qs.set("cuisine", val("fCuisine"));
+      if (val("fVendorType")) qs.set("vendorType", val("fVendorType"));
       if (val("fPrice")) qs.set("priceTier", val("fPrice"));
       if (val("fRating")) qs.set("minRating", val("fRating"));
       if (val("fSort")) qs.set("sortBy", val("fSort"));
       if (document.getElementById("fVegOnly").checked) qs.set("vegOnly", "true");
-      if (document.getElementById("fDelivery").checked) qs.set("deliveryAvailable", "true");
       if (document.getElementById("fOpenNow").checked) qs.set("openNow", "true");
 
       try {
@@ -136,7 +148,7 @@
                   <h3 style="margin:0;font-size:1.1rem;">${escapeHtml(restaurant.name)}</h3>
                   <span class="badge ${acceptingOrders ? "badge-green" : "badge-gray"}">${acceptingOrders ? "Accepting Orders" : "Closed"}</span>
                 </div>
-                <p class="small muted" style="margin:0;">${escapeHtml((restaurant.cuisineTypes || []).join(", "))}</p>
+                <p class="small muted" style="margin:0;">${escapeHtml((restaurant.vendorType || "RESTAURANT").replaceAll("_", " "))} • ${escapeHtml((restaurant.cuisineTypes || []).join(", "))}</p>
                 <p class="small muted" style="margin:0;">${escapeHtml(restaurant.address?.city || "")} • ★ ${restaurant.rating || "New"} (${restaurant.reviewCount || 0})</p>
                 <p class="small muted" style="margin:0;">Min order: ${formatCurrency(restaurant.deliverySettings?.minimumOrder || 0)} • ${restaurant.deliverySettings?.estimatedPreparationMinutes || 25} mins</p>
                 <div class="flex-row mt-1">

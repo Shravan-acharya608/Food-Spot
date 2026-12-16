@@ -25,13 +25,13 @@
       const box = document.getElementById("cartContainer");
       renderLoading(box, "Calculating server-verified cart...");
       try {
-        const cart = await api.get("/cart?orderType=DELIVERY");
+        const cart = await api.get("/cart?orderType=DINE_IN");
         if (!cart.items || cart.items.length === 0) {
           renderEmpty(box, "Your cart is empty", "Add dishes from any approved restaurant.", `<a href="restaurants.html" class="btn btn-primary mt-1">Browse Restaurants</a>`);
           return;
         }
         box.innerHTML = `
-          <div class="grid" style="grid-template-columns:1.5fr 1fr;gap:1.25rem;">
+          <div class="grid checkout-grid">
             <section class="card">
               <h3 style="margin-top:0;">${escapeHtml(cart.restaurantName)}</h3>
               ${cart.items.map(item => `
@@ -81,6 +81,7 @@
 
     initSessionObserver("cart", {
       requireAuth: true,
+      allowedRoles: ["CUSTOMER"],
       onReady: (s) => { if (s) loadCart(); }
     });
 

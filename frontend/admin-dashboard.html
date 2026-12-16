@@ -4,22 +4,31 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Platform Admin Console — FoodSpot</title>
+  <link rel="preconnect" href="https://foodspot-backend-gt62.onrender.com" crossorigin>
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/styles.css">
   <link rel="stylesheet" href="css/dashboard.css">
 </head>
 <body>
   <header id="appHeader"></header>
   <main class="container section">
-    <h1 style="margin-top:0;">FoodSpot Platform Administration</h1>
+    <div class="flex-between mb-2">
+      <div>
+        <h1 style="margin:0;">FoodSpot Platform Administration</h1>
+        <p class="small muted" style="margin:0.2rem 0 0;">Real-time vendor onboarding, approved venue moderation, owner/customer account control, and verified payment metrics.</p>
+      </div>
+      <button id="adminRefreshBtn" class="btn btn-sm btn-outline">Refresh Metrics</button>
+    </div>
+
     <div id="adminKpis" class="kpi-grid"></div>
 
     <div class="flex-row mb-2" role="tablist">
-      <button class="btn btn-sm btn-primary tab-btn" data-tab="restaurants">Restaurants</button>
-      <button class="btn btn-sm btn-outline tab-btn" data-tab="users">Users</button>
-      <button class="btn btn-sm btn-outline tab-btn" data-tab="orders">Orders</button>
+      <button class="btn btn-sm btn-primary tab-btn" data-tab="restaurants">Vendor Applications &amp; Restaurants</button>
+      <button class="btn btn-sm btn-outline tab-btn" data-tab="users">Owners &amp; Customers</button>
+      <button class="btn btn-sm btn-outline tab-btn" data-tab="orders">Confirmed Orders</button>
       <button class="btn btn-sm btn-outline tab-btn" data-tab="payments">Payments &amp; Refunds</button>
       <button class="btn btn-sm btn-outline tab-btn" data-tab="support">Support Tickets</button>
-      <button class="btn btn-sm btn-outline tab-btn" data-tab="categories">Categories &amp; Settings</button>
+      <button class="btn btn-sm btn-outline tab-btn" data-tab="categories">Payment Mode &amp; Settings</button>
       <button class="btn btn-sm btn-outline tab-btn" data-tab="audit">Audit Logs</button>
     </div>
 
@@ -28,20 +37,122 @@
   <footer id="appFooter"></footer>
   <script type="module">
     import { initSessionObserver } from "./js/auth.js";
-    import { api } from "./js/api.js";
-    import { escapeHtml, formatCurrency, formatDate, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+    import { api, clearFoodSpotCaches } from "./js/api.js";
+    import { escapeHtml, formatCurrency, formatDate, openModal, renderLoading, renderEmpty, renderError, showToast } from "./js/ui.js";
 
     let currentTab = "restaurants";
+    let currentAdminUid = "";
 
     async function loadAdminKpis() {
-      const a = await api.get("/admin/analytics");
-      document.getElementById("adminKpis").innerHTML = `
-        <div class="kpi-card"><div class="kpi-label">Total Users</div><div class="kpi-value">${a.totalUsers}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Approved Restaurants</div><div class="kpi-value">${a.approvedRestaurants}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Pending Approvals</div><div class="kpi-value">${a.pendingRestaurants}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Total Orders</div><div class="kpi-value">${a.totalOrders}</div></div>
-        <div class="kpi-card"><div class="kpi-label">Platform GMV</div><div class="kpi-value">${formatCurrency(a.grossMerchandiseValue)}</div></div>
-      `;
+      try {
+        const a = await api.get("/admin/analytics");
+        document.getElementById("adminKpis").innerHTML = `
+          <div class="kpi-card"><div class="kpi-label">Registered Restaurants</div><div class="kpi-value">${a.totalRestaurants ?? 0}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Pending Applications</div><div class="kpi-value">${a.pendingRestaurants ?? 0}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Approved (Active)</div><div class="kpi-value">${a.activeApprovedRestaurants ?? a.approvedRestaurants ?? 0}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Rejected Applications</div><div class="kpi-value">${a.rejectedRestaurants ?? 0}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Restaurant Owners</div><div class="kpi-value">${a.activeOwners ?? 0}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Registered Customers</div><div class="kpi-value">${a.registeredCustomers ?? 0}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Verified Paid Orders</div><div class="kpi-value">${a.totalOrders ?? 0}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Verified Platform GMV</div><div class="kpi-value">${formatCurrency(a.grossMerchandiseValue)}</div></div>
+        `;
+      } catch (err) {
+        showToast(err.message || "Unable to load admin metrics", "error");
+      }
+    }
+
+    async function inspectRestaurantModal(restaurantId) {
+      openModal("Inspect Restaurant Application & Menu", `<p class="muted">Loading restaurant profile, owner details &amp; menu...</p>`);
+      try {
+        const d = await api.get(`/admin/restaurants/${encodeURIComponent(restaurantId)}`);
+        const r = d.restaurant || {};
+        const o = d.ownerProfile || {};
+        const cats = d.categories || [];
+        const items = d.items || [];
+        const po = d.payoutConfig || {};
+        const body = document.getElementById("globalModalBody");
+        if (!body) return;
+        body.innerHTML = `
+          <div class="grid grid-2 small">
+            <div>
+              <h4 style="margin-top:0;">Venue Details</h4>
+              <p><strong>Name:</strong> ${escapeHtml(r.name)} (${escapeHtml(r.vendorType || "RESTAURANT")})<br>
+              <strong>Slug:</strong> ${escapeHtml(r.slug)}<br>
+              <strong>Status:</strong> ${escapeHtml(r.approvalStatus)} · ${r.active ? "Active" : "Deactivated"}<br>
+              ${r.rejectionReason ? `<strong>Reason:</strong> ${escapeHtml(r.rejectionReason)}<br>` : ""}
+              <strong>Cuisines:</strong> ${escapeHtml((r.cuisineTypes || []).join(", ") || "—")}<br>
+              <strong>Address:</strong> ${escapeHtml(r.address?.fullAddress || "")}, ${escapeHtml(r.address?.city || "")}, ${escapeHtml(r.address?.state || "")} ${escapeHtml(r.address?.postalCode || "")}<br>
+              <strong>Submitted:</strong> ${formatDate(r.createdAt)} · <strong>Tables:</strong> ${d.tablesCount || 0}</p>
+            </div>
+            <div>
+              <h4 style="margin-top:0;">Owner &amp; Contact</h4>
+              <p><strong>Submitted Owner:</strong> ${escapeHtml(r.contact?.ownerName || o.fullName || "—")}<br>
+              <strong>Venue Phone:</strong> ${escapeHtml(r.contact?.phone || o.phone || "—")}<br>
+              <strong>Venue Email:</strong> ${escapeHtml(r.contact?.email || o.email || "—")}<br>
+              <strong>Account UID:</strong> <code>${escapeHtml(r.ownerUid || "—")}</code><br>
+              <strong>Description:</strong> ${escapeHtml(r.description || "—")}</p>
+            </div>
+          </div>
+          <hr style="border:none;border-top:1px solid var(--border);margin:0.75rem 0;">
+          <div class="card mb-2" style="padding:0.75rem;background:#f8fafc;">
+            <div class="flex-between">
+              <strong>Direct Owner Bank Settlement (Razorpay Route)</strong>
+              <span class="badge ${po.directSettlementEnabled && po.razorpayAccountId ? "badge-green" : "badge-amber"}">${escapeHtml(po.payoutStatus || "NOT_CONFIGURED")}</span>
+            </div>
+            <p class="small muted" style="margin:0.3rem 0;">
+              Holder: ${escapeHtml(po.accountHolderName || "—")} · Bank: ${escapeHtml(po.maskedAccountNumber || "Not saved")} · IFSC: ${escapeHtml(po.ifscCode || "—")} · UPI: ${escapeHtml(po.upiVpa || "—")}
+            </p>
+            <form id="adminVerifyPayoutForm" class="form-row mt-1" style="align-items:flex-end;">
+              <div class="form-group" style="margin:0;">
+                <label class="small">Razorpay Linked Account ID</label>
+                <input id="admRzpAcc" class="form-control" value="${escapeHtml(po.razorpayAccountId || "")}" placeholder="acc_...">
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="small">Platform Fee %</label>
+                <input id="admFeePct" class="form-control" type="number" step="0.5" min="0" max="30" value="${po.platformFeePercent ?? 0}">
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="small"><input id="admDirEnabled" type="checkbox" ${po.directSettlementEnabled ? "checked" : ""}> Enable Direct Settlement</label>
+                <button type="submit" class="btn btn-sm btn-primary mt-1" style="width:100%;">Save Payout Link</button>
+              </div>
+            </form>
+          </div>
+          <hr style="border:none;border-top:1px solid var(--border);margin:0.75rem 0;">
+          <h4 style="margin:0 0 0.5rem;">Uploaded Menu (${cats.length} categories, ${items.length} dishes)</h4>
+          ${items.length ? `
+            <div class="table-wrap" style="max-height:240px;overflow:auto;">
+              <table class="data-table">
+                <thead><tr><th>Dish</th><th>Price</th><th>Prep</th><th>Availability</th></tr></thead>
+                <tbody>${items.map(i => `
+                  <tr>
+                    <td><strong>${escapeHtml(i.name)}</strong> (${escapeHtml(i.foodType || "VEG")})</td>
+                    <td>${formatCurrency(i.price)}</td>
+                    <td>${i.preparationTimeMinutes || 15} mins</td>
+                    <td>${escapeHtml(i.availability || "AVAILABLE")}</td>
+                  </tr>
+                `).join("")}</tbody>
+              </table>
+            </div>
+          ` : `<p class="small muted">No menu dishes added by owner yet.</p>`}
+        `;
+        document.getElementById("adminVerifyPayoutForm")?.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          try {
+            await api.patch(`/admin/restaurants/${encodeURIComponent(restaurantId)}/payout`, {
+              razorpayAccountId: document.getElementById("admRzpAcc").value.trim(),
+              platformFeePercent: Number(document.getElementById("admFeePct").value || 0),
+              directSettlementEnabled: document.getElementById("admDirEnabled").checked
+            });
+            showToast("Vendor direct payout settings saved!", "success");
+            inspectRestaurantModal(restaurantId);
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+      } catch (err) {
+        const body = document.getElementById("globalModalBody");
+        if (body) body.innerHTML = `<p style="color:#b91c1c;">${escapeHtml(err.message)}</p>`;
+      }
     }
 
     async function loadTab(tab) {
@@ -52,175 +163,504 @@
       const box = document.getElementById("adminTabContent");
       renderLoading(box, `Loading ${tab}...`);
 
-      if (tab === "restaurants") {
-        const list = await api.get("/admin/restaurants");
-        if (!list.length) { renderEmpty(box, "No restaurants registered"); return; }
-        box.innerHTML = `<div class="table-wrap"><table class="data-table">
-          <thead><tr><th>Restaurant</th><th>City</th><th>Status</th><th>Featured</th><th>Actions</th></tr></thead>
-          <tbody>${list.map(r => `
-            <tr>
-              <td><strong>${escapeHtml(r.name)}</strong><div class="small muted">${escapeHtml(r.contact?.email || "")}</div></td>
-              <td>${escapeHtml(r.address?.city || "")}</td>
-              <td><span class="badge ${r.approvalStatus === "APPROVED" ? "badge-green" : "badge-amber"}">${escapeHtml(r.approvalStatus)}</span></td>
-              <td>${r.featured ? "Yes" : "No"}</td>
-              <td class="flex-row">
-                <button class="btn btn-sm btn-accent rest-app" data-id="${escapeHtml(r.id)}" data-st="APPROVED" data-feat="true">Approve</button>
-                <button class="btn btn-sm btn-danger rest-app" data-id="${escapeHtml(r.id)}" data-st="REJECTED">Reject</button>
-                <button class="btn btn-sm btn-outline rest-app" data-id="${escapeHtml(r.id)}" data-st="SUSPENDED">Suspend</button>
-              </td>
-            </tr>`).join("")}</tbody>
-        </table></div>`;
-        box.querySelectorAll(".rest-app").forEach(btn => btn.addEventListener("click", async () => {
-          const st = btn.dataset.st;
-          const reason = (st === "REJECTED" || st === "SUSPENDED") ? prompt(`Reason for ${st}:`) : null;
-          await api.patch(`/admin/restaurants/${btn.dataset.id}/approval`, {
-            approvalStatus: st,
-            reason,
-            featured: btn.dataset.feat === "true"
-          });
-          showToast(`Restaurant ${st}`, "success");
-          loadAdminKpis();
-          loadTab("restaurants");
-        }));
-      } else if (tab === "users") {
-        const users = await api.get("/admin/users");
-        box.innerHTML = `<div class="table-wrap"><table class="data-table">
-          <thead><tr><th>User</th><th>Roles</th><th>Status</th><th>Actions</th></tr></thead>
-          <tbody>${users.map(u => `
-            <tr>
-              <td><strong>${escapeHtml(u.fullName)}</strong><div class="small muted">${escapeHtml(u.email)}</div></td>
-              <td class="small">${escapeHtml((u.roles || []).join(", "))}</td>
-              <td><span class="badge ${u.accountStatus === "ACTIVE" ? "badge-green" : "badge-red"}">${escapeHtml(u.accountStatus)}</span></td>
-              <td class="flex-row">
-                <button class="btn btn-sm btn-outline usr-st" data-uid="${escapeHtml(u.uid)}" data-st="${u.accountStatus === "ACTIVE" ? "SUSPENDED" : "ACTIVE"}">${u.accountStatus === "ACTIVE" ? "Suspend" : "Activate"}</button>
-              </td>
-            </tr>`).join("")}</tbody>
-        </table></div>`;
-        box.querySelectorAll(".usr-st").forEach(btn => btn.addEventListener("click", async () => {
-          await api.patch(`/admin/users/${btn.dataset.uid}/status`, { accountStatus: btn.dataset.st });
-          showToast("User status updated", "success");
-          loadTab("users");
-        }));
-      } else if (tab === "orders") {
-        const orders = await api.get("/admin/orders");
-        box.innerHTML = `<div class="table-wrap"><table class="data-table">
-          <thead><tr><th>Order</th><th>Restaurant</th><th>Customer</th><th>Status</th><th>Total</th></tr></thead>
-          <tbody>${orders.slice(0, 60).map(o => `
-            <tr>
-              <td>${escapeHtml(o.orderNumber)}</td>
-              <td>${escapeHtml(o.restaurantName)}</td>
-              <td>${escapeHtml(o.customerName)}</td>
-              <td>${escapeHtml(o.status)}</td>
-              <td>${formatCurrency(o.total)}</td>
-            </tr>`).join("")}</tbody>
-        </table></div>`;
-      } else if (tab === "payments") {
-        const [payments, refunds] = await Promise.all([api.get("/admin/payments"), api.get("/admin/refunds")]);
-        box.innerHTML = `
-          <h3>Payments (${payments.length})</h3>
-          <div class="table-wrap mb-2"><table class="data-table">
-            <thead><tr><th>ID</th><th>Order</th><th>Gateway</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead>
-            <tbody>${payments.slice(0, 40).map(p => `
+      try {
+        if (tab === "restaurants") {
+          const allList = await api.get("/admin/restaurants");
+          const pending = allList.filter(r => r.approvalStatus === "PENDING_APPROVAL");
+          const managed = allList.filter(r => r.approvalStatus !== "PENDING_APPROVAL");
+
+          const renderManagedRows = (filterText = "", filterStatus = "ALL") => {
+            const q = filterText.trim().toLowerCase();
+            const filtered = managed.filter(r => {
+              const statusOk = filterStatus === "ALL"
+                || (filterStatus === "ACTIVE_APPROVED" && r.approvalStatus === "APPROVED" && r.active)
+                || (filterStatus === "DEACTIVATED" && r.approvalStatus === "APPROVED" && !r.active)
+                || r.approvalStatus === filterStatus;
+              if (!statusOk) return false;
+              if (!q) return true;
+              return (r.name || "").toLowerCase().includes(q)
+                || (r.address?.city || "").toLowerCase().includes(q)
+                || (r.contact?.ownerName || "").toLowerCase().includes(q)
+                || (r.contact?.email || "").toLowerCase().includes(q);
+            });
+            const tbody = document.getElementById("managedRestaurantsBody");
+            if (!tbody) return;
+            if (!filtered.length) {
+              tbody.innerHTML = `<tr><td colspan="5" class="small muted">No matching restaurants.</td></tr>`;
+              return;
+            }
+            tbody.innerHTML = filtered.map(r => {
+              const badgeCls = r.approvalStatus === "APPROVED"
+                ? (r.active ? "badge-green" : "badge-amber")
+                : "badge-red";
+              const statusText = r.approvalStatus === "APPROVED"
+                ? (r.active ? "APPROVED (ACTIVE)" : "DEACTIVATED")
+                : r.approvalStatus;
+              return `
+                <tr>
+                  <td>
+                    <strong>${escapeHtml(r.name)}</strong>
+                    <div class="small muted">${escapeHtml(r.contact?.ownerName || "Owner")} · ${escapeHtml(r.contact?.phone || "")} · ${escapeHtml(r.contact?.email || "")}</div>
+                    ${r.rejectionReason ? `<div class="small" style="color:#b91c1c;">Note: ${escapeHtml(r.rejectionReason)}</div>` : ""}
+                  </td>
+                  <td class="small">${escapeHtml(r.address?.city || "")}<div class="muted">${escapeHtml(r.vendorType || "RESTAURANT")}</div></td>
+                  <td><span class="badge ${badgeCls}">${escapeHtml(statusText)}</span></td>
+                  <td class="small">${formatDate(r.createdAt)}</td>
+                  <td class="flex-row">
+                    <button class="btn btn-sm btn-outline inspect-rest-btn" data-id="${escapeHtml(r.id)}">Inspect &amp; Menu</button>
+                    ${r.approvalStatus === "APPROVED" ? `
+                      <button class="btn btn-sm btn-secondary toggle-act-btn" data-id="${escapeHtml(r.id)}" data-next="${!r.active}">${r.active ? "Deactivate" : "Reactivate"}</button>
+                      <button class="btn btn-sm btn-outline rest-app" data-id="${escapeHtml(r.id)}" data-st="SUSPENDED">Suspend</button>
+                    ` : `
+                      <button class="btn btn-sm btn-accent rest-app" data-id="${escapeHtml(r.id)}" data-st="APPROVED">Approve</button>
+                    `}
+                    <button class="btn btn-sm btn-danger del-rest-btn" data-id="${escapeHtml(r.id)}" data-name="${escapeHtml(r.name)}">Remove</button>
+                  </td>
+                </tr>`;
+            }).join("");
+
+            tbody.querySelectorAll(".inspect-rest-btn").forEach(b => b.addEventListener("click", () => inspectRestaurantModal(b.dataset.id)));
+            tbody.querySelectorAll(".toggle-act-btn").forEach(b => b.addEventListener("click", async () => {
+              const nextActive = b.dataset.next === "true";
+              let reason = null;
+              if (!nextActive) {
+                reason = prompt("Temporary deactivation reason (shown to owner):", "Temporarily paused by admin");
+                if (reason === null) return;
+              }
+              await api.patch(`/admin/restaurants/${b.dataset.id}/active`, { active: nextActive, reason });
+              showToast(nextActive ? "Restaurant reactivated" : "Restaurant deactivated", "success");
+              loadAdminKpis();
+              loadTab("restaurants");
+            }));
+            tbody.querySelectorAll(".rest-app").forEach(btn => btn.addEventListener("click", async () => {
+              const st = btn.dataset.st;
+              const reason = (st === "REJECTED" || st === "SUSPENDED") ? prompt(`Mandatory reason for ${st}:`) : null;
+              if ((st === "REJECTED" || st === "SUSPENDED") && (!reason || !reason.trim())) {
+                showToast("A reason is required when rejecting or suspending.", "error");
+                return;
+              }
+              await api.patch(`/admin/restaurants/${btn.dataset.id}/approval`, { approvalStatus: st, reason });
+              showToast(`Restaurant ${st}`, "success");
+              loadAdminKpis();
+              loadTab("restaurants");
+            }));
+            tbody.querySelectorAll(".del-rest-btn").forEach(btn => btn.addEventListener("click", async () => {
+              const reason = prompt(`Controlled Removal of "${btn.dataset.name}".\nHistorical orders remain preserved. Enter removal reason:`);
+              if (!reason || !reason.trim()) return;
+              if (!confirm(`Confirm permanent removal of ${btn.dataset.name}? Active paid orders must be completed first.`)) return;
+              try {
+                await api.del(`/admin/restaurants/${btn.dataset.id}?reason=${encodeURIComponent(reason.trim())}`);
+                showToast("Restaurant removed cleanly", "success");
+                loadAdminKpis();
+                loadTab("restaurants");
+              } catch (err) {
+                showToast(err.message, "error");
+              }
+            }));
+          };
+
+          box.innerHTML = `
+            <h2 style="margin-top:0;">Pending Registration Applications (${pending.length})</h2>
+            ${!pending.length ? `<p class="small muted mb-2">No pending vendor applications right now.</p>` : `
+              <div class="table-wrap mb-3"><table class="data-table">
+                <thead><tr><th>Venue &amp; Type</th><th>Owner &amp; Contact</th><th>Location</th><th>Submitted</th><th>Actions</th></tr></thead>
+                <tbody>${pending.map(r => `
+                  <tr>
+                    <td><strong>${escapeHtml(r.name)}</strong><div class="small muted">${escapeHtml((r.cuisineTypes || []).join(", "))} · ${escapeHtml(r.vendorType || "RESTAURANT")}</div></td>
+                    <td class="small"><strong>${escapeHtml(r.contact?.ownerName || "—")}</strong><div class="muted">${escapeHtml(r.contact?.phone || "")} · ${escapeHtml(r.contact?.email || "")}</div></td>
+                    <td class="small">${escapeHtml(r.address?.fullAddress || "")}<div class="muted">${escapeHtml(r.address?.city || "")} ${escapeHtml(r.address?.postalCode || "")}</div></td>
+                    <td class="small">${formatDate(r.createdAt)}<div class="badge badge-amber">${escapeHtml(r.approvalStatus)}</div></td>
+                    <td class="flex-row">
+                      <button class="btn btn-sm btn-outline inspect-pend-btn" data-id="${escapeHtml(r.id)}">Inspect</button>
+                      <button class="btn btn-sm btn-accent pend-act-btn" data-id="${escapeHtml(r.id)}" data-st="APPROVED">Approve</button>
+                      <button class="btn btn-sm btn-danger pend-act-btn" data-id="${escapeHtml(r.id)}" data-st="REJECTED">Reject</button>
+                    </td>
+                  </tr>`).join("")}</tbody>
+              </table></div>`}
+
+            <div class="flex-between mb-1">
+              <h2 style="margin:0;">Approved &amp; Reviewed Restaurants (${managed.length})</h2>
+              <div class="flex-row">
+                <input id="adminRestSearch" class="form-control" style="max-width:220px;" type="search" placeholder="Search venue, city, owner...">
+                <select id="adminRestStatusSel" class="form-control" style="max-width:190px;">
+                  <option value="ALL">All Reviewed</option>
+                  <option value="ACTIVE_APPROVED">Approved (Active)</option>
+                  <option value="DEACTIVATED">Temporarily Deactivated</option>
+                  <option value="REJECTED">Rejected</option>
+                  <option value="SUSPENDED">Suspended</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-wrap"><table class="data-table">
+              <thead><tr><th>Venue &amp; Owner</th><th>City &amp; Type</th><th>Status</th><th>Registered</th><th>Actions</th></tr></thead>
+              <tbody id="managedRestaurantsBody"></tbody>
+            </table></div>
+          `;
+
+          box.querySelectorAll(".inspect-pend-btn").forEach(b => b.addEventListener("click", () => inspectRestaurantModal(b.dataset.id)));
+          box.querySelectorAll(".pend-act-btn").forEach(btn => btn.addEventListener("click", async () => {
+            const st = btn.dataset.st;
+            const reason = st === "REJECTED" ? prompt("Enter rejection reason to send to the owner:") : null;
+            if (st === "REJECTED" && (!reason || !reason.trim())) {
+              showToast("Please provide a rejection reason.", "error");
+              return;
+            }
+            if (st === "APPROVED" && !confirm("Approve this restaurant and publish it to FoodSpot customers?")) return;
+            await api.patch(`/admin/restaurants/${btn.dataset.id}/approval`, { approvalStatus: st, reason });
+            showToast(`Application ${st}`, "success");
+            loadAdminKpis();
+            loadTab("restaurants");
+          }));
+
+          const searchEl = document.getElementById("adminRestSearch");
+          const selEl = document.getElementById("adminRestStatusSel");
+          const refilter = () => renderManagedRows(searchEl.value, selEl.value);
+          searchEl.addEventListener("input", refilter);
+          selEl.addEventListener("change", refilter);
+          renderManagedRows();
+        } else if (tab === "users") {
+          const users = await api.get("/admin/users");
+          const renderUserRows = (roleFilter = "ALL", search = "") => {
+            const q = search.trim().toLowerCase();
+            const list = users.filter(u => {
+              const roles = u.roles || [];
+              const roleMatch = roleFilter === "ALL"
+                || (roleFilter === "OWNERS" && roles.includes("RESTAURANT_OWNER"))
+                || (roleFilter === "KITCHEN" && roles.includes("KITCHEN_STAFF"))
+                || (roleFilter === "CUSTOMERS" && roles.includes("CUSTOMER") && !roles.includes("RESTAURANT_OWNER") && !roles.includes("PLATFORM_ADMIN"));
+              if (!roleMatch) return false;
+              if (!q) return true;
+              return (u.fullName || "").toLowerCase().includes(q)
+                || (u.email || "").toLowerCase().includes(q)
+                || (u.phone || "").toLowerCase().includes(q);
+            });
+            const tbody = document.getElementById("adminUsersBody");
+            tbody.innerHTML = list.map(u => {
+              const isSelf = u.uid === currentAdminUid;
+              const isAdmin = (u.roles || []).includes("PLATFORM_ADMIN");
+              return `
+                <tr>
+                  <td><strong>${escapeHtml(u.fullName)}</strong><div class="small muted">${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ""}</div></td>
+                  <td class="small">${escapeHtml((u.roles || []).join(", "))}</td>
+                  <td><span class="badge ${u.accountStatus === "ACTIVE" ? "badge-green" : "badge-red"}">${escapeHtml(u.accountStatus)}</span></td>
+                  <td class="flex-row">
+                    ${isSelf || isAdmin
+                      ? `<span class="small muted">${isSelf ? "Current Admin" : "Protected Admin"}</span>`
+                      : `<button class="btn btn-sm btn-outline usr-st" data-uid="${escapeHtml(u.uid)}" data-st="${u.accountStatus === "ACTIVE" ? "SUSPENDED" : "ACTIVE"}">${u.accountStatus === "ACTIVE" ? "Suspend" : "Activate"}</button>`}
+                  </td>
+                </tr>`;
+            }).join("") || `<tr><td colspan="4" class="small muted">No matching accounts.</td></tr>`;
+
+            tbody.querySelectorAll(".usr-st").forEach(btn => btn.addEventListener("click", async () => {
+              const next = btn.dataset.st;
+              if (next === "SUSPENDED" && !confirm("Suspend this user account? They will lose portal/ordering access until reactivated.")) return;
+              await api.patch(`/admin/users/${btn.dataset.uid}/status`, { accountStatus: next });
+              showToast(`User account ${next.toLowerCase()}`, "success");
+              loadAdminKpis();
+              loadTab("users");
+            }));
+          };
+
+          box.innerHTML = `
+            <div class="flex-between mb-2">
+              <h2 style="margin:0;">Account Management (${users.length})</h2>
+              <div class="flex-row">
+                <input id="usrSearch" class="form-control" style="max-width:220px;" type="search" placeholder="Search name, email, phone...">
+                <select id="usrFilter" class="form-control" style="max-width:190px;">
+                  <option value="ALL">All Accounts</option>
+                  <option value="OWNERS">Restaurant Owners</option>
+                  <option value="CUSTOMERS">Customers Only</option>
+                  <option value="KITCHEN">Kitchen Staff</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-wrap"><table class="data-table">
+              <thead><tr><th>User</th><th>Roles</th><th>Status</th><th>Actions</th></tr></thead>
+              <tbody id="adminUsersBody"></tbody>
+            </table></div>`;
+          const sEl = document.getElementById("usrSearch");
+          const fEl = document.getElementById("usrFilter");
+          sEl.addEventListener("input", () => renderUserRows(fEl.value, sEl.value));
+          fEl.addEventListener("change", () => renderUserRows(fEl.value, sEl.value));
+          renderUserRows();
+        } else if (tab === "orders") {
+          const orders = (await api.get("/admin/orders")).filter(o => o.status !== "AWAITING_PAYMENT");
+          if (!orders.length) { renderEmpty(box, "No confirmed paid orders yet"); return; }
+          box.innerHTML = `<div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Order</th><th>Restaurant</th><th>Customer</th><th>Payment</th><th>Status</th><th>Total</th></tr></thead>
+            <tbody>${orders.slice(0, 80).map(o => `
               <tr>
-                <td class="small">${escapeHtml(p.id)}</td>
-                <td class="small">${escapeHtml(p.orderId)}</td>
-                <td>${escapeHtml(p.gateway)} ${p.demoTransaction ? "(Demo)" : ""}</td>
-                <td>${formatCurrency(p.amount)}</td>
-                <td>${escapeHtml(p.status)}</td>
-                <td>${p.status === "SUCCESS" ? `<button class="btn btn-sm btn-outline ref-btn" data-id="${escapeHtml(p.id)}" data-amt="${p.amount}">Refund</button>` : ""}</td>
+                <td>${escapeHtml(o.orderNumber)}</td>
+                <td>${escapeHtml(o.restaurantName)}</td>
+                <td>${escapeHtml(o.customerName)}</td>
+                <td><span class="badge ${o.paymentStatus === "SUCCESS" ? "badge-green" : "badge-amber"}">${escapeHtml(o.paymentStatus)}</span></td>
+                <td>${escapeHtml(o.status)}</td>
+                <td>${formatCurrency(o.total)}</td>
               </tr>`).join("")}</tbody>
-          </table></div>
-          <h3>Refunds (${refunds.length})</h3>
-          ${refunds.map(r => `<div class="small" style="padding:0.4rem 0;border-bottom:1px solid var(--border);">${escapeHtml(r.id)} • ${formatCurrency(r.amount)} • ${escapeHtml(r.reason)} (${escapeHtml(r.status)})</div>`).join("") || `<p class="small muted">No refunds processed.</p>`}
-        `;
-        box.querySelectorAll(".ref-btn").forEach(b => b.addEventListener("click", async () => {
-          const reason = prompt("Refund reason:");
-          if (!reason) return;
-          await api.post("/refunds", { paymentId: b.dataset.id, amount: Number(b.dataset.amt), reason });
-          showToast("Refund processed", "success");
-          loadTab("payments");
-        }));
-      } else if (tab === "support") {
-        const tickets = await api.get("/admin/support/tickets");
-        box.innerHTML = tickets.map(t => `
-          <div style="border-bottom:1px solid var(--border);padding:0.75rem 0;">
-            <div class="flex-between"><strong>${escapeHtml(t.subject)}</strong><span class="badge badge-amber">${escapeHtml(t.status)}</span></div>
-            <p class="small muted">${escapeHtml(t.createdByName)} • ${escapeHtml(t.category)}</p>
-            <p class="small">${escapeHtml(t.description)}</p>
-            <form class="adm-rep flex-row" data-id="${escapeHtml(t.id)}">
-              <input class="form-control" style="flex:1;" placeholder="Admin reply..." required>
-              <select class="form-control" style="max-width:170px;"><option value="IN_PROGRESS">IN_PROGRESS</option><option value="RESOLVED">RESOLVED</option><option value="CLOSED">CLOSED</option></select>
-              <button type="submit" class="btn btn-sm btn-primary">Reply</button>
+          </table></div>`;
+        } else if (tab === "payments") {
+          const [payments, refunds] = await Promise.all([api.get("/admin/payments"), api.get("/admin/refunds")]);
+          box.innerHTML = `
+            <h3>Gateway Payments (${payments.length})</h3>
+            <div class="table-wrap mb-2"><table class="data-table">
+              <thead><tr><th>ID</th><th>Order</th><th>Gateway / Channel</th><th>Amount</th><th>Owner Share</th><th>Settlement Target</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody>${payments.slice(0, 60).map(p => `
+                <tr>
+                  <td class="small">${escapeHtml(p.id)}</td>
+                  <td class="small">${escapeHtml(p.orderId)}</td>
+                  <td>${escapeHtml(p.gateway)}${p.paymentChannel ? ` (${escapeHtml(p.paymentChannel)})` : ""}${p.demoTransaction ? " · Sandbox" : ""}</td>
+                  <td>${formatCurrency(p.amount)}</td>
+                  <td>${formatCurrency(p.ownerShareAmount || p.amount)}</td>
+                  <td class="small">${p.settledToAccountId ? `<span class="badge badge-green">Direct ${escapeHtml(p.settledToAccountId)}</span>` : `<span class="badge badge-gray">Platform</span>`}</td>
+                  <td>${escapeHtml(p.status)}</td>
+                  <td>${p.status === "SUCCESS" ? `<button class="btn btn-sm btn-outline ref-btn" data-id="${escapeHtml(p.id)}" data-amt="${p.amount}">Refund</button>` : ""}</td>
+                </tr>`).join("")}</tbody>
+            </table></div>
+            <h3>Refunds (${refunds.length})</h3>
+            ${refunds.map(r => `<div class="small" style="padding:0.4rem 0;border-bottom:1px solid var(--border);">${escapeHtml(r.id)} • ${formatCurrency(r.amount)} • ${escapeHtml(r.reason)} (${escapeHtml(r.status)})</div>`).join("") || `<p class="small muted">No refunds processed.</p>`}
+          `;
+          box.querySelectorAll(".ref-btn").forEach(b => b.addEventListener("click", async () => {
+            const reason = prompt("Refund reason:");
+            if (!reason || !reason.trim()) return;
+            try {
+              await api.post("/refunds", { paymentId: b.dataset.id, amount: Number(b.dataset.amt), reason });
+              showToast("Refund processed via gateway", "success");
+              loadTab("payments");
+            } catch (err) {
+              showToast(err.message, "error");
+            }
+          }));
+        } else if (tab === "support") {
+          const tickets = await api.get("/admin/support/tickets");
+          box.innerHTML = tickets.map(t => `
+            <div style="border-bottom:1px solid var(--border);padding:0.75rem 0;">
+              <div class="flex-between"><strong>${escapeHtml(t.subject)}</strong><span class="badge badge-amber">${escapeHtml(t.status)}</span></div>
+              <p class="small muted">${escapeHtml(t.createdByName)} • ${escapeHtml(t.category)}</p>
+              <p class="small">${escapeHtml(t.description)}</p>
+              <form class="adm-rep flex-row" data-id="${escapeHtml(t.id)}">
+                <input class="form-control" style="flex:1;" placeholder="Admin reply..." required>
+                <select class="form-control" style="max-width:170px;"><option value="IN_PROGRESS">IN_PROGRESS</option><option value="RESOLVED">RESOLVED</option><option value="CLOSED">CLOSED</option></select>
+                <button type="submit" class="btn btn-sm btn-primary">Reply</button>
+              </form>
+            </div>`).join("") || `<p class="small muted">No support tickets.</p>`;
+          box.querySelectorAll(".adm-rep").forEach(f => f.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            await api.post(`/support/tickets/${f.dataset.id}/reply`, {
+              message: f.querySelector("input").value.trim(),
+              status: f.querySelector("select").value
+            });
+            showToast("Ticket updated", "success");
+            loadTab("support");
+          }));
+        } else if (tab === "categories") {
+          const [cats, settings, readiness, payMode] = await Promise.all([
+            api.get("/public/categories"),
+            api.get("/admin/settings"),
+            api.get("/admin/readiness").catch(() => null),
+            api.get("/admin/payment-mode").catch(() => null)
+          ]);
+          const badgeRow = (label, ok, okText = "Configured", warnText = "Not Set") => `
+            <div class="flex-between small" style="padding:0.4rem 0;border-bottom:1px solid var(--border);">
+              <span>${escapeHtml(label)}</span>
+              <span class="badge ${ok ? "badge-green" : "badge-red"}">${escapeHtml(ok ? okText : warnText)}</span>
+            </div>`;
+
+          const pmDemoActive = Boolean(payMode?.demoPaymentsEnabled);
+          const pmPwdSet = Boolean(payMode?.paymentTogglePasswordConfigured);
+          const pmProvider = payMode?.effectiveProvider || (readiness?.effectivePaymentProvider) || "UNKNOWN";
+          const pmBadgeClass = pmDemoActive ? "badge-amber" : (pmProvider === "RAZORPAY" ? "badge-green" : "badge-red");
+          const pmBadgeText = pmDemoActive
+            ? "DEMO TESTING MODE (ADMIN ON)"
+            : (pmProvider === "RAZORPAY" ? "LIVE PRODUCTION (RAZORPAY)" : "RAZORPAY KEYS MISSING");
+
+          box.innerHTML = `
+            ${readiness ? `
+              <h3>Production Deployment Readiness</h3>
+              <div class="mb-2" style="padding:0.5rem 0.75rem;border:1px solid var(--border);border-radius:8px;">
+                ${badgeRow("Firebase Admin SDK (Firestore & Auth)", readiness.firebaseAdminConfigured, "Active", "Missing Credentials")}
+                ${badgeRow("Razorpay Online Payments", readiness.razorpayConfigured, "Configured", "Keys Missing")}
+                ${badgeRow("Razorpay Webhook Signature Secret", readiness.razorpayWebhookConfigured, "Configured", "Unset")}
+                ${badgeRow("Active Payment Mode", !readiness.demoPaymentEnabled, "Live Payments Only", "Admin Demo Testing ON")}
+                ${badgeRow("QR Token HMAC Secret (>=32 chars)", readiness.qrHmacStrong, "Strong Secret", "Weak or Unset")}
+                ${badgeRow("Realtime Database Kitchen Signals", readiness.rtdbSignalsConfigured, "Connected", "Firestore Polling Active")}
+              </div>` : ""}
+
+            <div class="card mb-2" style="padding:0.95rem;background:#f8fafc;border-left:4px solid ${pmDemoActive ? "#d97706" : "var(--primary)"};">
+              <div class="flex-between mb-1">
+                <div>
+                  <h3 style="margin:0;">Payment Gateway Mode Control (Admin Password Protected)</h3>
+                  <p class="small muted" style="margin:0.2rem 0 0;">All other platform systems remain 100% live production. Only the payment gateway shifts to Demo Testing Mode when you turn it on with your Admin Payment Mode Password.</p>
+                </div>
+                <span class="badge ${pmBadgeClass}">${escapeHtml(pmBadgeText)}</span>
+              </div>
+              ${payMode ? `
+                <div class="grid grid-2 mt-1" style="gap:0.85rem;">
+                  <form id="pmPwdForm" class="card" style="padding:0.75rem;margin:0;background:#fff;">
+                    <h4 style="margin:0 0 0.45rem;">${pmPwdSet ? "Change Admin Payment Mode Password" : "1. Set Admin Payment Mode Password"}</h4>
+                    ${pmPwdSet ? `
+                      <div class="form-group">
+                        <label for="pmCurPwd">Current Payment Mode Password *</label>
+                        <input id="pmCurPwd" class="form-control" type="password" autocomplete="current-password" required>
+                      </div>
+                    ` : ""}
+                    <div class="form-group">
+                      <label for="pmNewPwd">New Password (min 8 characters) *</label>
+                      <input id="pmNewPwd" class="form-control" type="password" minlength="8" autocomplete="new-password" required>
+                    </div>
+                    <div class="form-group">
+                      <label for="pmConfirmPwd">Confirm New Password *</label>
+                      <input id="pmConfirmPwd" class="form-control" type="password" minlength="8" autocomplete="new-password" required>
+                    </div>
+                    <button id="pmSavePwdBtn" type="submit" class="btn btn-sm btn-secondary">${pmPwdSet ? "Update Password" : "Save Password"}</button>
+                  </form>
+
+                  <form id="pmToggleForm" class="card" style="padding:0.75rem;margin:0;background:#fff;">
+                    <h4 style="margin:0 0 0.45rem;">2. Switch Gateway Mode</h4>
+                    <p class="small muted" style="margin:0 0 0.5rem;">
+                      ${pmPwdSet
+                        ? (pmDemoActive
+                            ? "Demo Testing Mode is currently ON for end-to-end testing. Switch back to Live Production before vendor handoff."
+                            : (payMode.razorpayConfigured
+                                ? "Live Razorpay Production Payments are currently enforced."
+                                : "Demo Mode is OFF. Configure Razorpay API keys on Render for live money collection, or turn Demo Mode ON here with your password for testing."))
+                        : "Set your Admin Payment Mode Password on the left first before unlocking the gateway mode switch."}
+                    </p>
+                    <div class="form-group">
+                      <label for="pmTargetMode">Target Payment Gateway Mode</label>
+                      <select id="pmTargetMode" class="form-control" ${pmPwdSet ? "" : "disabled"}>
+                        <option value="false" ${!pmDemoActive ? "selected" : ""}>Live Production Payments (Razorpay)</option>
+                        <option value="true" ${pmDemoActive ? "selected" : ""}>Admin Demo Payment Testing Mode</option>
+                      </select>
+                    </div>
+                    <div class="form-group">
+                      <label for="pmVerifyPwd">Enter Admin Payment Mode Password *</label>
+                      <input id="pmVerifyPwd" class="form-control" type="password" placeholder="Enter your secret payment mode password" ${pmPwdSet ? "required" : "disabled"}>
+                    </div>
+                    <button id="pmApplyModeBtn" type="submit" class="btn btn-sm btn-primary" ${pmPwdSet ? "" : "disabled"}>Apply Payment Mode</button>
+                  </form>
+                </div>
+              ` : `
+                <div class="notice-banner mt-1" style="margin-bottom:0;">
+                  <strong>Backend Redeploy Needed:</strong> The live Render API does not yet expose <code>/api/admin/payment-mode</code>. Redeploy <code>foodspot-web/backend</code> on Render to activate password-protected payment mode controls.
+                </div>
+              `}
+            </div>
+
+            <h3>Platform Cuisine Categories</h3>
+            <form id="pCatForm" class="flex-row mb-2">
+              <input id="pcName" class="form-control" style="max-width:240px;" placeholder="Category name" required>
+              <input id="pcOrder" class="form-control" style="max-width:100px;" type="number" value="1">
+              <button type="submit" class="btn btn-sm btn-primary">Add Category</button>
             </form>
-          </div>`).join("") || `<p class="small muted">No support tickets.</p>`;
-        box.querySelectorAll(".adm-rep").forEach(f => f.addEventListener("submit", async (e) => {
-          e.preventDefault();
-          await api.post(`/support/tickets/${f.dataset.id}/reply`, {
-            message: f.querySelector("input").value.trim(),
-            status: f.querySelector("select").value
+            <div class="flex-row mb-2">${cats.map(c => `<span class="badge badge-gray">${escapeHtml(c.name)} <button class="del-pc" data-id="${escapeHtml(c.id)}" style="border:none;background:none;cursor:pointer;">✕</button></span>`).join("")}</div>
+            <h3>Global Platform Settings</h3>
+            <form id="pSetForm" class="form-row">
+              <div class="form-group"><label>Tax %</label><input id="psTax" class="form-control" type="number" step="0.1" value="${settings.taxRatePercent}"></div>
+              <div class="form-group"><label>Default Delivery Fee</label><input id="psDel" class="form-control" type="number" value="${settings.defaultDeliveryFee}"></div>
+              <div class="form-group"><label>Default Packaging Fee</label><input id="psPkg" class="form-control" type="number" value="${settings.defaultPackagingFee}"></div>
+              <div class="form-group" style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-sm btn-primary">Save Settings</button></div>
+            </form>`;
+
+          document.getElementById("pmPwdForm")?.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const cur = document.getElementById("pmCurPwd")?.value || "";
+            const next = document.getElementById("pmNewPwd").value;
+            const confirmPwd = document.getElementById("pmConfirmPwd").value;
+            if (next.trim().length < 8) {
+              showToast("Password must be at least 8 characters long.", "error");
+              return;
+            }
+            if (next !== confirmPwd) {
+              showToast("New password and confirmation do not match.", "error");
+              return;
+            }
+            const btn = document.getElementById("pmSavePwdBtn");
+            btn.disabled = true;
+            try {
+              await api.post("/admin/payment-mode/password", {
+                currentPassword: cur || null,
+                newPassword: next
+              });
+              showToast("Admin Payment Mode Password saved securely.", "success");
+              loadTab("categories");
+            } catch (err) {
+              showToast(err.message, "error");
+            } finally {
+              btn.disabled = false;
+            }
           });
-          showToast("Ticket updated", "success");
-          loadTab("support");
-        }));
-      } else if (tab === "categories") {
-        const [cats, settings] = await Promise.all([api.get("/public/categories"), api.get("/admin/settings")]);
-        box.innerHTML = `
-          <h3>Platform Cuisine Categories</h3>
-          <form id="pCatForm" class="flex-row mb-2">
-            <input id="pcName" class="form-control" style="max-width:240px;" placeholder="Category name" required>
-            <input id="pcOrder" class="form-control" style="max-width:100px;" type="number" value="1">
-            <button type="submit" class="btn btn-sm btn-primary">Add Category</button>
-          </form>
-          <div class="flex-row mb-2">${cats.map(c => `<span class="badge badge-gray">${escapeHtml(c.name)} <button class="del-pc" data-id="${escapeHtml(c.id)}" style="border:none;background:none;cursor:pointer;">✕</button></span>`).join("")}</div>
-          <h3>Global Platform Settings</h3>
-          <form id="pSetForm" class="form-row">
-            <div class="form-group"><label>Tax %</label><input id="psTax" class="form-control" type="number" step="0.1" value="${settings.taxRatePercent}"></div>
-            <div class="form-group"><label>Default Delivery Fee</label><input id="psDel" class="form-control" type="number" value="${settings.defaultDeliveryFee}"></div>
-            <div class="form-group"><label>Default Packaging Fee</label><input id="psPkg" class="form-control" type="number" value="${settings.defaultPackagingFee}"></div>
-            <div class="form-group" style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-sm btn-primary">Save Settings</button></div>
-          </form>
-        `;
-        document.getElementById("pCatForm").addEventListener("submit", async (e) => {
-          e.preventDefault();
-          await api.post("/admin/categories", { name: document.getElementById("pcName").value.trim(), displayOrder: Number(document.getElementById("pcOrder").value || 1), active: true });
-          loadTab("categories");
-        });
-        box.querySelectorAll(".del-pc").forEach(b => b.addEventListener("click", async () => {
-          await api.del(`/admin/categories/${b.dataset.id}`);
-          loadTab("categories");
-        }));
-        document.getElementById("pSetForm").addEventListener("submit", async (e) => {
-          e.preventDefault();
-          await api.put("/admin/settings", {
-            ...settings,
-            taxRatePercent: Number(document.getElementById("psTax").value),
-            defaultDeliveryFee: Number(document.getElementById("psDel").value),
-            defaultPackagingFee: Number(document.getElementById("psPkg").value)
+
+          document.getElementById("pmToggleForm")?.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const targetDemo = document.getElementById("pmTargetMode").value === "true";
+            const pwd = document.getElementById("pmVerifyPwd").value;
+            const label = targetDemo ? "Admin Demo Payment Testing Mode" : "Live Production Payments (Razorpay)";
+            if (!window.confirm(`Switch FoodSpot payment gateway to ${label}?`)) return;
+            const btn = document.getElementById("pmApplyModeBtn");
+            btn.disabled = true;
+            try {
+              const res = await api.post("/admin/payment-mode", {
+                demoPaymentsEnabled: targetDemo,
+                password: pwd
+              });
+              clearFoodSpotCaches();
+              showToast(res.demoPaymentsEnabled ? "Admin Demo Testing Mode activated." : "Live Production Payment Mode activated.", "success");
+              loadTab("categories");
+            } catch (err) {
+              showToast(err.message, "error");
+            } finally {
+              btn.disabled = false;
+            }
           });
-          showToast("Platform settings saved", "success");
-        });
-      } else if (tab === "audit") {
-        const logs = await api.get("/admin/audit-logs?limit=100");
-        box.innerHTML = `<div class="table-wrap"><table class="data-table">
-          <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Entity</th></tr></thead>
-          <tbody>${logs.map(l => `
-            <tr>
-              <td class="small">${formatDate(l.timestamp)}</td>
-              <td class="small">${escapeHtml(l.actorEmail || l.actorUid)}</td>
-              <td><strong>${escapeHtml(l.action)}</strong></td>
-              <td class="small">${escapeHtml(l.entityType)}: ${escapeHtml(l.entityId)}</td>
-            </tr>`).join("")}</tbody>
-        </table></div>`;
+          document.getElementById("pCatForm").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            await api.post("/admin/categories", { name: document.getElementById("pcName").value.trim(), displayOrder: Number(document.getElementById("pcOrder").value || 1), active: true });
+            loadTab("categories");
+          });
+          box.querySelectorAll(".del-pc").forEach(b => b.addEventListener("click", async () => {
+            await api.del(`/admin/categories/${b.dataset.id}`);
+            loadTab("categories");
+          }));
+          document.getElementById("pSetForm").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            await api.put("/admin/settings", {
+              ...settings,
+              taxRatePercent: Number(document.getElementById("psTax").value),
+              defaultDeliveryFee: Number(document.getElementById("psDel").value),
+              defaultPackagingFee: Number(document.getElementById("psPkg").value)
+            });
+            showToast("Platform settings saved", "success");
+          });
+        } else if (tab === "audit") {
+          const logs = await api.get("/admin/audit-logs?limit=100");
+          box.innerHTML = `<div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Time (IST)</th><th>Actor</th><th>Action</th><th>Entity</th></tr></thead>
+            <tbody>${logs.map(l => `
+              <tr>
+                <td class="small">${formatDate(l.timestamp)}</td>
+                <td class="small">${escapeHtml(l.actorEmail || l.actorUid)}</td>
+                <td><strong>${escapeHtml(l.action)}</strong></td>
+                <td class="small">${escapeHtml(l.entityType)}: ${escapeHtml(l.entityId)}</td>
+              </tr>`).join("")}</tbody>
+          </table></div>`;
+        }
+      } catch (err) {
+        renderError(box, err.message, () => loadTab(tab));
       }
     }
 
     document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => loadTab(b.dataset.tab)));
+    document.getElementById("adminRefreshBtn").addEventListener("click", () => {
+      loadAdminKpis();
+      loadTab(currentTab);
+    });
 
     initSessionObserver("dashboard", {
       requireAuth: true,
       allowedRoles: ["PLATFORM_ADMIN"],
       onReady: (s) => {
         if (!s) return;
+        currentAdminUid = s.profile?.uid || "";
         loadAdminKpis();
         loadTab("restaurants");
       }

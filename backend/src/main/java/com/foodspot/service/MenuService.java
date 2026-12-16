@@ -2,6 +2,7 @@ package com.foodspot.service;
 
 import com.foodspot.dto.MenuCategoryRequest;
 import com.foodspot.dto.MenuItemRequest;
+import com.foodspot.exception.BadRequestException;
 import com.foodspot.exception.ResourceNotFoundException;
 import com.foodspot.model.*;
 import com.foodspot.repository.MenuRepository;
@@ -111,7 +112,8 @@ public class MenuService {
         item.setCategoryId(req.getCategoryId());
         item.setName(req.getName().trim());
         item.setDescription(req.getDescription());
-        item.setImageUrl(req.getImageUrl());
+        item.setImageUrl(sanitizeImageUrl(req.getImageUrl()));
+        item.setVideoUrl(sanitizeVideoUrl(req.getVideoUrl()));
         item.setPrice(MoneyUtils.round(req.getPrice()));
         item.setFoodType(req.getFoodType());
         item.setPreparationTimeMinutes(req.getPreparationTimeMinutes());
@@ -121,5 +123,52 @@ public class MenuService {
         item.setSpiceLevels(req.getSpiceLevels());
         item.setAllergenInformation(req.getAllergenInformation());
         item.setPopular(req.isPopular());
+    }
+
+    private String sanitizeImageUrl(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+            if (trimmed.length() > 2000) {
+                throw new BadRequestException("IMAGE_URL_TOO_LONG", "Image URL must be under 2000 characters");
+            }
+            return trimmed;
+        }
+        if (trimmed.startsWith("data:image/")) {
+            if (!trimmed.matches("^data:image/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$")) {
+                throw new BadRequestException("INVALID_IMAGE_DATA", "Uploaded image must be a valid PNG, JPEG, WebP, or GIF image");
+            }
+            if (trimmed.length() > 350_000) {
+                throw new BadRequestException("IMAGE_TOO_LARGE", "Uploaded dish photo is too large; please keep compressed size under 250 KB");
+            }
+            return trimmed;
+        }
+        throw new BadRequestException("INVALID_IMAGE_URL", "Image must be a valid http(s) URL or uploaded photo");
+    }
+
+    private String sanitizeVideoUrl(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+            if (trimmed.length() > 2000) {
+                throw new BadRequestException("VIDEO_URL_TOO_LONG", "Video URL must be under 2000 characters");
+            }
+            return trimmed;
+        }
+        if (trimmed.startsWith("data:video/")) {
+            if (!trimmed.matches("^data:video/(mp4|webm|ogg|quicktime);base64,[A-Za-z0-9+/=]+$")) {
+                throw new BadRequestException("INVALID_VIDEO_DATA", "Uploaded dish video must be MP4, WebM, OGG, or MOV");
+            }
+            if (trimmed.length() > 550_000) {
+                throw new BadRequestException("VIDEO_TOO_LARGE",
+                        "Uploaded dish video is too large; keep clip under 400 KB or paste a hosted video URL");
+            }
+            return trimmed;
+        }
+        throw new BadRequestException("INVALID_VIDEO_URL", "Dish video must be a valid http(s) URL or short uploaded video");
     }
 }

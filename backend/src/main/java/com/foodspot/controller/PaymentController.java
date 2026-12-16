@@ -6,6 +6,7 @@ import com.foodspot.dto.PaymentVerifyRequest;
 import com.foodspot.dto.RefundRequest;
 import com.foodspot.model.PaymentRecord;
 import com.foodspot.model.RefundRecord;
+import com.foodspot.security.AuthenticatedUser;
 import com.foodspot.security.PermissionGuard;
 import com.foodspot.service.PaymentService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -33,12 +34,16 @@ public class PaymentController {
 
     @PostMapping("/api/payments/create")
     public ApiResponse<Map<String, Object>> createPayment(@Valid @RequestBody PaymentCreateRequest req) {
-        return ApiResponse.ok("Payment initiated", paymentService.createPaymentIntent(permissionGuard.currentUser(), req));
+        AuthenticatedUser user = permissionGuard.currentUser();
+        permissionGuard.requireCustomerOnly(user);
+        return ApiResponse.ok("Payment initiated", paymentService.createPaymentIntent(user, req));
     }
 
     @PostMapping("/api/payments/verify")
     public ApiResponse<PaymentRecord> verifyPayment(@Valid @RequestBody PaymentVerifyRequest req) {
-        return ApiResponse.ok("Payment verified", paymentService.verifyPayment(permissionGuard.currentUser(), req));
+        AuthenticatedUser user = permissionGuard.currentUser();
+        permissionGuard.requireCustomerOnly(user);
+        return ApiResponse.ok("Payment verified", paymentService.verifyPayment(user, req));
     }
 
     @PostMapping("/api/payments/webhook")
@@ -58,7 +63,14 @@ public class PaymentController {
 
     @GetMapping("/api/me/payments")
     public ApiResponse<List<PaymentRecord>> myPayments() {
-        return ApiResponse.ok(paymentService.listCustomerPayments(permissionGuard.currentUser().getUid()));
+        AuthenticatedUser user = permissionGuard.currentUser();
+        permissionGuard.requireCustomerOnly(user);
+        return ApiResponse.ok(paymentService.listCustomerPayments(user.getUid()));
+    }
+
+    @GetMapping("/api/restaurant/payments")
+    public ApiResponse<List<PaymentRecord>> restaurantPayments(@RequestParam String restaurantId) {
+        return ApiResponse.ok(paymentService.listRestaurantPayments(permissionGuard.currentUser(), restaurantId));
     }
 
     @PostMapping("/api/refunds")

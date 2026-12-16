@@ -33,9 +33,9 @@
       const box = document.getElementById("gbpBox");
       if (!r) { renderEmpty(box, "No restaurant selected"); return; }
 
-      const qr = await api.get(`/owner/restaurants/${r.id}/qr`).catch(() => null);
+      const webQr = await api.get(`/owner/restaurants/${r.id}/qr/website`).catch(() => null);
       const seoUrl = `${CONFIG.BACKEND_ORIGIN}/restaurant/${r.slug}`;
-      const orderUrl = qr?.targetUrl || `${window.location.origin}/public-order.html?slug=${r.slug}&source=google`;
+      const orderUrl = webQr?.websiteUrl || `${window.location.origin}/restaurant-details.html?slug=${r.slug}&source=google_qr`;
 
       box.innerHTML = `
         <div class="card">
@@ -46,16 +46,16 @@
             </span>
           </div>
           <p class="small muted">
-            FoodSpot gives your restaurant a search-engine-friendly public page with JSON-LD structured data and a permanent ordering URL.
-            <strong>Important:</strong> You must verify and manage your own Google Business Profile directly with Google — Google controls search ranking and when external ordering links are displayed.
+            FoodSpot gives your restaurant a search-engine-friendly public storefront page with JSON-LD structured data and a permanent <strong>Public Restaurant URL</strong> for Google Business Profile &amp; online advance ordering.
+            <strong>Important:</strong> You must verify and manage your own Google Business Profile directly with Google.
           </p>
 
           <div class="form-group mt-2">
-            <label>Permanent FoodSpot Ordering URL</label>
+            <label>Permanent Public Restaurant Webpage URL</label>
             <div class="flex-row">
               <input id="gbpOrderUrl" class="form-control" style="flex:1;" value="${escapeHtml(orderUrl)}" readonly>
               <button id="copyOrderUrlBtn" class="btn btn-sm btn-primary">Copy URL</button>
-              ${qr ? `<button id="dlGbpQrBtn" class="btn btn-sm btn-outline">Download QR PNG</button>` : ""}
+              <button id="dlGbpQrBtn" class="btn btn-sm btn-outline">Download Public QR PNG</button>
             </div>
           </div>
 
@@ -68,8 +68,8 @@
           <ol class="small">
             <li>Sign in to your verified <strong>Google Business Profile</strong> at business.google.com.</li>
             <li>Open <strong>Edit profile → Contact / Website</strong> or the <strong>Food ordering</strong> section.</li>
-            <li>Paste your permanent FoodSpot ordering URL above and save changes.</li>
-            <li>Wait for Google to review and index your updated link.</li>
+            <li>Paste your permanent Public Restaurant URL above and save changes.</li>
+            <li>Upload the downloaded Public Restaurant QR PNG to your photos/posts if desired.</li>
           </ol>
 
           <button id="toggleGbpBtn" class="btn btn-accent mt-1">
@@ -79,10 +79,10 @@
 
       document.getElementById("copyOrderUrlBtn").addEventListener("click", async () => {
         await navigator.clipboard.writeText(orderUrl);
-        showToast("Ordering URL copied!", "success");
+        showToast("Public Restaurant URL copied!", "success");
       });
       document.getElementById("dlGbpQrBtn")?.addEventListener("click", () =>
-        triggerAuthenticatedDownload(`/owner/restaurants/${r.id}/qr/${qr.token}/png`, `${r.slug}-qr.png`));
+        triggerAuthenticatedDownload(`/owner/restaurants/${r.id}/qr/website/png`, `${r.slug}-public-qr.png`));
       document.getElementById("toggleGbpBtn").addEventListener("click", async () => {
         const updated = await api.post(`/owner/restaurants/${r.id}/google-business-setup`, {
           completed: !r.googleBusinessSetupCompleted

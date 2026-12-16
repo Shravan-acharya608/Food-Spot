@@ -14,21 +14,28 @@ public class AppProperties {
     private String frontendPublicUrl = "http://localhost:5000";
     private String initialAdminEmail = "";
     private String initialAdminUid = "";
-    private String paymentProvider = "DEMO";
+    private String paymentProvider = "RAZORPAY";
     private String razorpayKeyId = "";
     private String razorpayKeySecret = "";
     private String razorpayWebhookSecret = "";
-    private boolean demoPaymentEnabled = true;
+    private boolean demoPaymentEnabled = false;
+    private boolean allowUnsignedWebhooks = false;
     private String emailApiKey = "";
     private String emailApiUrl = "";
-    private String emailFrom = "noreply@foodspot.example.com";
+    private String emailFrom = "";
     private String mapsApiKey = "";
     private boolean phoneOtpEnabled = false;
     private int rateLimitPerMinute = 60;
-    private String qrHmacSecret = "change-me-in-production-32-chars-min";
+    private String qrHmacSecret = "";
     private double taxRatePercent = 5.0;
     private double defaultPackagingFee = 15.0;
     private double defaultDeliveryFee = 35.0;
+    private String whatsappVerifyToken = "";
+    private String whatsappAccessToken = "";
+    private String whatsappPhoneNumberId = "";
+    private String whatsappAppSecret = "";
+    private String whatsappBusinessNumber = "";
+    private String whatsappGraphApiBaseUrl = "https://graph.facebook.com/v20.0";
 
     public String getFirebaseProjectId() { return firebaseProjectId; }
     public void setFirebaseProjectId(String firebaseProjectId) { this.firebaseProjectId = firebaseProjectId; }
@@ -58,6 +65,8 @@ public class AppProperties {
     public void setRazorpayWebhookSecret(String razorpayWebhookSecret) { this.razorpayWebhookSecret = razorpayWebhookSecret; }
     public boolean isDemoPaymentEnabled() { return demoPaymentEnabled; }
     public void setDemoPaymentEnabled(boolean demoPaymentEnabled) { this.demoPaymentEnabled = demoPaymentEnabled; }
+    public boolean isAllowUnsignedWebhooks() { return allowUnsignedWebhooks; }
+    public void setAllowUnsignedWebhooks(boolean allowUnsignedWebhooks) { this.allowUnsignedWebhooks = allowUnsignedWebhooks; }
     public String getEmailApiKey() { return emailApiKey; }
     public void setEmailApiKey(String emailApiKey) { this.emailApiKey = emailApiKey; }
     public String getEmailApiUrl() { return emailApiUrl; }
@@ -78,10 +87,42 @@ public class AppProperties {
     public void setDefaultPackagingFee(double defaultPackagingFee) { this.defaultPackagingFee = defaultPackagingFee; }
     public double getDefaultDeliveryFee() { return defaultDeliveryFee; }
     public void setDefaultDeliveryFee(double defaultDeliveryFee) { this.defaultDeliveryFee = defaultDeliveryFee; }
+    public String getWhatsappVerifyToken() { return whatsappVerifyToken; }
+    public void setWhatsappVerifyToken(String whatsappVerifyToken) { this.whatsappVerifyToken = whatsappVerifyToken; }
+    public String getWhatsappAccessToken() { return whatsappAccessToken; }
+    public void setWhatsappAccessToken(String whatsappAccessToken) { this.whatsappAccessToken = whatsappAccessToken; }
+    public String getWhatsappPhoneNumberId() { return whatsappPhoneNumberId; }
+    public void setWhatsappPhoneNumberId(String whatsappPhoneNumberId) { this.whatsappPhoneNumberId = whatsappPhoneNumberId; }
+    public String getWhatsappAppSecret() { return whatsappAppSecret; }
+    public void setWhatsappAppSecret(String whatsappAppSecret) { this.whatsappAppSecret = whatsappAppSecret; }
+    public String getWhatsappBusinessNumber() { return whatsappBusinessNumber; }
+    public void setWhatsappBusinessNumber(String whatsappBusinessNumber) { this.whatsappBusinessNumber = whatsappBusinessNumber; }
+    public String getWhatsappGraphApiBaseUrl() { return whatsappGraphApiBaseUrl; }
+    public void setWhatsappGraphApiBaseUrl(String whatsappGraphApiBaseUrl) { this.whatsappGraphApiBaseUrl = whatsappGraphApiBaseUrl; }
+
+    public boolean isWhatsappConfigured() {
+        return whatsappAccessToken != null && !whatsappAccessToken.isBlank()
+                && whatsappPhoneNumberId != null && !whatsappPhoneNumberId.isBlank();
+    }
+
+    public boolean isWhatsappBusinessNumberConfigured() {
+        if (whatsappBusinessNumber == null || whatsappBusinessNumber.isBlank()) {
+            return false;
+        }
+        String digits = whatsappBusinessNumber.replaceAll("[^0-9]", "");
+        return digits.length() >= 8 && !"919000000000".equals(digits);
+    }
 
     public boolean isRazorpayConfigured() {
         return razorpayKeyId != null && !razorpayKeyId.isBlank()
                 && razorpayKeySecret != null && !razorpayKeySecret.isBlank();
+    }
+
+    public boolean isQrSecretStrong() {
+        return qrHmacSecret != null
+                && qrHmacSecret.trim().length() >= 32
+                && !qrHmacSecret.contains("change-me")
+                && !qrHmacSecret.contains("replace-with");
     }
 
     public boolean isEmailProviderConfigured() {

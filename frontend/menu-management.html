@@ -13,7 +13,7 @@
     <aside id="ownerSidebar"></aside>
     <main class="dashboard-main">
       <div class="flex-between mb-2">
-        <h1 style="margin:0;">Menu &amp; Category Management</h1>
+        <h1 style="margin:0;">Menu, Prep Time &amp; Category Management</h1>
         <select id="restSelector" class="form-control" style="max-width:260px;"></select>
       </div>
       <div class="grid grid-2 mb-2">
@@ -33,18 +33,30 @@
           <form id="itemForm">
             <div class="form-row">
               <div class="form-group"><label>Category *</label><select id="iCat" class="form-control" required></select></div>
-              <div class="form-group"><label>Food Name *</label><input id="iName" class="form-control" required></div>
+              <div class="form-group"><label>Food Name *</label><input id="iName" class="form-control" placeholder="e.g. Chicken Biryani" required></div>
             </div>
             <div class="form-row">
               <div class="form-group"><label>Price (INR) *</label><input id="iPrice" class="form-control" type="number" step="0.01" min="1" required></div>
+              <div class="form-group"><label>Cook Prep Time (mins) *</label><input id="iPrepTime" class="form-control" type="number" min="1" max="240" value="15" required></div>
               <div class="form-group"><label>Type</label><select id="iType" class="form-control"><option value="VEG">VEG</option><option value="NON_VEG">NON_VEG</option><option value="VEGAN">VEGAN</option><option value="EGG">EGG</option></select></div>
               <div class="form-group"><label>Availability</label><select id="iAvail" class="form-control"><option value="AVAILABLE">AVAILABLE</option><option value="SOLD_OUT">SOLD_OUT</option><option value="TEMPORARILY_UNAVAILABLE">TEMPORARILY_UNAVAILABLE</option><option value="HIDDEN">HIDDEN</option></select></div>
             </div>
             <div class="form-group"><label>Description</label><input id="iDesc" class="form-control"></div>
             <div class="form-row">
-              <div class="form-group"><label>Image URL</label><input id="iImg" class="form-control" type="url"></div>
-              <div class="form-group"><label>Allergens</label><input id="iAllergen" class="form-control" placeholder="Nuts, Dairy"></div>
+              <div class="form-group">
+                <label>Dish Photo URL or Upload Photo</label>
+                <input id="iImg" class="form-control" type="text" placeholder="https://... or upload photo below">
+                <input id="iPhotoFile" class="form-control mt-1" type="file" accept="image/*">
+                <img id="iImgPreview" alt="Dish preview" style="display:none;width:72px;height:72px;object-fit:cover;border-radius:8px;margin-top:0.4rem;border:1px solid var(--border);">
+              </div>
+              <div class="form-group">
+                <label>Dish Video URL or Short Clip (MP4 / WebM)</label>
+                <input id="iVideo" class="form-control" type="text" placeholder="https://...mp4 or upload short clip (&lt; 400 KB)">
+                <input id="iVideoFile" class="form-control mt-1" type="file" accept="video/mp4,video/webm,video/ogg,video/quicktime">
+                <video id="iVideoPreview" controls muted style="display:none;width:140px;max-height:84px;border-radius:8px;margin-top:0.4rem;border:1px solid var(--border);"></video>
+              </div>
             </div>
+            <div class="form-group"><label>Allergens</label><input id="iAllergen" class="form-control" placeholder="Nuts, Dairy"></div>
             <button type="submit" class="btn btn-primary btn-sm">Create Menu Item</button>
           </form>
         </section>
@@ -60,19 +72,94 @@
     import { initSessionObserver } from "./js/auth.js";
     import { api } from "./js/api.js";
     import { loadManagedRestaurants } from "./js/owner-context.js";
-    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, formatCurrency, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, formatCurrency, imgWithFallback, openModal, closeModal, renderLoading, renderEmpty, renderError, showToast } from "./js/ui.js";
 
     renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "menu-management.html");
     let activeRest = null;
+    let currentCats = [];
 
-    async function loadMenu(restaurant) {
+    function compressImageFile(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Could not read image file"));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error("Unsupported image format"));
+          img.onload = () => {
+            const maxDim = 600;
+            const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(img.width * scale));
+            canvas.height = Math.max(1, Math.round(img.height * scale));
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL("image/jpeg", 0.78));
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    document.getElementById("iPhotoFile").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const dataUrl = await compressImageFile(file);
+        document.getElementById("iImg").value = dataUrl;
+        const prev = document.getElementById("iImgPreview");
+        prev.src = dataUrl;
+        prev.style.display = "block";
+        showToast("Photo prepared for upload!", "success");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    function readVideoFileAsDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        if (file.size > 380 * 1024) {
+          reject(new Error("Short video clip upload must be under 380 KB. For longer videos, paste a hosted MP4 / WebM URL."));
+          return;
+        }
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Could not read video file"));
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    document.getElementById("iVideoFile").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const dataUrl = await readVideoFileAsDataUrl(file);
+        document.getElementById("iVideo").value = dataUrl;
+        const prev = document.getElementById("iVideoPreview");
+        prev.src = dataUrl;
+        prev.style.display = "block";
+        showToast("Dish video clip prepared!", "success");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+
+    async function loadMenu(restaurant, loadErr = null) {
       activeRest = restaurant;
       const box = document.getElementById("menuTableBox");
+      if (loadErr) { renderError(box, loadErr.message || "Unable to load restaurants", () => loadManagedRestaurants("restSelector", loadMenu)); return; }
       if (!restaurant) { renderEmpty(box, "No restaurant selected"); return; }
       renderLoading(box, "Loading menu...");
-      const menu = await api.get(`/restaurants/${restaurant.id}/menu/manage`);
+      let menu;
+      try {
+        menu = await api.get(`/restaurants/${restaurant.id}/menu/manage`);
+      } catch (err) {
+        renderError(box, err.message || "Unable to load menu", () => loadMenu(restaurant));
+        return;
+      }
       const cats = menu.categories || [];
       const items = menu.items || [];
+      currentCats = cats;
 
       document.getElementById("iCat").innerHTML = cats.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join("");
       if (!items.length) {
@@ -81,19 +168,39 @@
       }
 
       box.innerHTML = `<div class="table-wrap"><table class="data-table">
-        <thead><tr><th>Dish</th><th>Price</th><th>Type</th><th>Status</th><th>Actions</th></tr></thead>
-        <tbody>${items.map(i => `
-          <tr>
-            <td><strong>${escapeHtml(i.name)}</strong><div class="small muted">${escapeHtml(i.description || "")}</div></td>
-            <td>${formatCurrency(i.price)}</td>
-            <td>${escapeHtml(i.foodType)}</td>
-            <td><span class="badge ${i.availability === "AVAILABLE" ? "badge-green" : "badge-red"}">${escapeHtml(i.availability)}</span></td>
-            <td class="flex-row">
-              <button class="btn btn-sm btn-outline toggle-sold-btn" data-id="${escapeHtml(i.id)}" data-next="${i.availability === "AVAILABLE" ? "SOLD_OUT" : "AVAILABLE"}">${i.availability === "AVAILABLE" ? "Mark Sold Out" : "Mark Available"}</button>
-              <button class="btn btn-sm btn-danger del-item-btn" data-id="${escapeHtml(i.id)}">Delete</button>
-            </td>
-          </tr>`).join("")}</tbody>
+        <thead><tr><th>Dish</th><th>Price</th><th>Prep Time</th><th>Type</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>${items.map(i => {
+          const img = imgWithFallback(i.imageUrl, "food");
+          return `
+            <tr>
+              <td>
+                <div class="flex-row">
+                  <img src="${escapeHtml(img.src)}" alt="${escapeHtml(i.name)}" style="width:42px;height:42px;border-radius:6px;object-fit:cover;" onerror="this.src='${escapeHtml(img.fallback)}'">
+                  <div>
+                    <strong>${escapeHtml(i.name)}</strong> ${i.videoUrl ? `<span class="badge badge-amber">🎬 Video</span>` : ""}
+                    <div class="small muted">${escapeHtml(i.description || "")}</div>
+                  </div>
+                </div>
+              </td>
+              <td>${formatCurrency(i.price)}</td>
+              <td><strong>${i.preparationTimeMinutes || 15} mins</strong></td>
+              <td>${escapeHtml(i.foodType)}</td>
+              <td><span class="badge ${i.availability === "AVAILABLE" ? "badge-green" : "badge-red"}">${escapeHtml(i.availability)}</span></td>
+              <td class="flex-row">
+                <button class="btn btn-sm btn-secondary edit-item-btn" data-id="${escapeHtml(i.id)}">Edit</button>
+                <button class="btn btn-sm btn-outline toggle-sold-btn" data-id="${escapeHtml(i.id)}" data-next="${i.availability === "AVAILABLE" ? "SOLD_OUT" : "AVAILABLE"}">${i.availability === "AVAILABLE" ? "Mark Sold Out" : "Mark Available"}</button>
+                <button class="btn btn-sm btn-danger del-item-btn" data-id="${escapeHtml(i.id)}">Delete</button>
+              </td>
+            </tr>`;
+        }).join("")}</tbody>
       </table></div>`;
+
+      box.querySelectorAll(".edit-item-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const item = items.find(x => x.id === btn.dataset.id);
+          if (item) openEditModal(item);
+        });
+      });
 
       box.querySelectorAll(".toggle-sold-btn").forEach(btn => {
         btn.addEventListener("click", async () => {
@@ -114,6 +221,94 @@
       });
     }
 
+    function openEditModal(item) {
+      openModal(`Edit Dish — ${item.name}`, `
+        <form id="editItemForm">
+          <div class="form-row">
+            <div class="form-group"><label>Category *</label>
+              <select id="eCat" class="form-control" required>
+                ${currentCats.map(c => `<option value="${escapeHtml(c.id)}" ${c.id === item.categoryId ? "selected" : ""}>${escapeHtml(c.name)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-group"><label>Name *</label><input id="eName" class="form-control" value="${escapeHtml(item.name)}" required></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Price (INR) *</label><input id="ePrice" class="form-control" type="number" step="0.01" min="1" value="${item.price}" required></div>
+            <div class="form-group"><label>Prep Time (mins) *</label><input id="ePrep" class="form-control" type="number" min="1" max="240" value="${item.preparationTimeMinutes || 15}" required></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Type</label>
+              <select id="eType" class="form-control">
+                ${["VEG", "NON_VEG", "VEGAN", "EGG"].map(t => `<option value="${t}" ${item.foodType === t ? "selected" : ""}>${t}</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-group"><label>Availability</label>
+              <select id="eAvail" class="form-control">
+                ${["AVAILABLE", "SOLD_OUT", "TEMPORARILY_UNAVAILABLE", "HIDDEN"].map(a => `<option value="${a}" ${item.availability === a ? "selected" : ""}>${a}</option>`).join("")}
+              </select>
+            </div>
+          </div>
+          <div class="form-group"><label>Description</label><input id="eDesc" class="form-control" value="${escapeHtml(item.description || "")}"></div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Photo URL or Upload New Photo</label>
+              <input id="eImg" class="form-control" value="${escapeHtml(item.imageUrl || "")}">
+              <input id="ePhotoFile" class="form-control mt-1" type="file" accept="image/*">
+            </div>
+            <div class="form-group">
+              <label>Dish Video URL or Short Clip (&lt; 380 KB)</label>
+              <input id="eVideo" class="form-control" value="${escapeHtml(item.videoUrl || "")}">
+              <input id="eVideoFile" class="form-control mt-1" type="file" accept="video/mp4,video/webm,video/ogg,video/quicktime">
+            </div>
+          </div>
+          <div class="form-group"><label>Allergens</label><input id="eAllergen" class="form-control" value="${escapeHtml(item.allergenInformation || "")}"></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">Save Dish Changes</button>
+        </form>
+      `);
+
+      document.getElementById("ePhotoFile").addEventListener("change", async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        document.getElementById("eImg").value = await compressImageFile(file);
+        showToast("New dish photo ready!", "success");
+      });
+
+      document.getElementById("eVideoFile").addEventListener("change", async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          document.getElementById("eVideo").value = await readVideoFileAsDataUrl(file);
+          showToast("New dish video clip ready!", "success");
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+
+      document.getElementById("editItemForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          await api.put(`/restaurants/${activeRest.id}/menu-items/${item.id}`, {
+            ...item,
+            categoryId: document.getElementById("eCat").value,
+            name: document.getElementById("eName").value.trim(),
+            price: Number(document.getElementById("ePrice").value),
+            preparationTimeMinutes: Number(document.getElementById("ePrep").value || 15),
+            foodType: document.getElementById("eType").value,
+            availability: document.getElementById("eAvail").value,
+            description: document.getElementById("eDesc").value.trim(),
+            imageUrl: document.getElementById("eImg").value.trim(),
+            videoUrl: document.getElementById("eVideo").value.trim(),
+            allergenInformation: document.getElementById("eAllergen").value.trim()
+          });
+          closeModal();
+          showToast("Menu item updated!", "success");
+          loadMenu(activeRest);
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    }
+
     document.getElementById("catForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!activeRest) return;
@@ -131,20 +326,27 @@
     document.getElementById("itemForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!activeRest) return;
-      await api.post(`/restaurants/${activeRest.id}/menu-items`, {
-        categoryId: document.getElementById("iCat").value,
-        name: document.getElementById("iName").value.trim(),
-        price: Number(document.getElementById("iPrice").value),
-        foodType: document.getElementById("iType").value,
-        availability: document.getElementById("iAvail").value,
-        description: document.getElementById("iDesc").value.trim(),
-        imageUrl: document.getElementById("iImg").value.trim(),
-        allergenInformation: document.getElementById("iAllergen").value.trim(),
-        preparationTimeMinutes: 15
-      });
-      showToast("Food item added!", "success");
-      e.target.reset();
-      loadMenu(activeRest);
+      try {
+        await api.post(`/restaurants/${activeRest.id}/menu-items`, {
+          categoryId: document.getElementById("iCat").value,
+          name: document.getElementById("iName").value.trim(),
+          price: Number(document.getElementById("iPrice").value),
+          foodType: document.getElementById("iType").value,
+          availability: document.getElementById("iAvail").value,
+          description: document.getElementById("iDesc").value.trim(),
+          imageUrl: document.getElementById("iImg").value.trim(),
+          videoUrl: document.getElementById("iVideo").value.trim(),
+          allergenInformation: document.getElementById("iAllergen").value.trim(),
+          preparationTimeMinutes: Number(document.getElementById("iPrepTime").value || 15)
+        });
+        showToast("Food item added!", "success");
+        e.target.reset();
+        document.getElementById("iImgPreview").style.display = "none";
+        document.getElementById("iVideoPreview").style.display = "none";
+        loadMenu(activeRest);
+      } catch (err) {
+        showToast(err.message, "error");
+      }
     });
 
     initSessionObserver("dashboard", {

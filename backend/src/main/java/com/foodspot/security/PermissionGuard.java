@@ -45,6 +45,17 @@ public class PermissionGuard {
         }
     }
 
+    public boolean isPureCustomer(AuthenticatedUser user) {
+        return user != null && user.isPureCustomer();
+    }
+
+    public void requireCustomerOnly(AuthenticatedUser user) {
+        if (!isPureCustomer(user)) {
+            throw new ForbiddenException(
+                    "Owner, Kitchen Staff, and Admin accounts cannot act as Customer accounts. Use guest Table QR checkout or a separate Customer account.");
+        }
+    }
+
     public void requireDeliveryPartner(AuthenticatedUser user) {
         if (!user.hasRole(UserRole.DELIVERY_PARTNER) && !user.isAdmin()) {
             throw new ForbiddenException("Delivery partner access required");

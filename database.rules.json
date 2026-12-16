@@ -1,0 +1,91 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "users": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || auth.token.admin === true)",
+        ".write": "auth != null && auth.uid === $uid",
+        "roles": {
+          ".write": false
+        },
+        "accountStatus": {
+          ".write": false
+        }
+      }
+    },
+
+    "restaurants": {
+      "$restaurantId": {
+        ".read": "data.child('approvalStatus').val() === 'APPROVED' && data.child('active').val() === true || (auth != null && (data.child('ownerUid').val() === auth.uid || root.child('restaurantStaff').child($restaurantId).child(auth.uid).child('active').val() === true || auth.token.admin === true))",
+        ".write": false,
+
+        "menuItems": {
+          "$itemId": {
+            ".read": "root.child('restaurants').child($restaurantId).child('approvalStatus').val() === 'APPROVED' && data.child('availability').val() !== 'HIDDEN' || (auth != null && (root.child('restaurants').child($restaurantId).child('ownerUid').val() === auth.uid || root.child('restaurantStaff').child($restaurantId).child(auth.uid).child('active').val() === true))",
+            ".write": false
+          }
+        },
+        "tables": {
+          ".read": "auth != null && (root.child('restaurants').child($restaurantId).child('ownerUid').val() === auth.uid || root.child('restaurantStaff').child($restaurantId).child(auth.uid).child('active').val() === true)",
+          ".write": false
+        }
+      }
+    },
+
+    "restaurantStaff": {
+      "$restaurantId": {
+        "$staffUid": {
+          ".read": "auth != null && (auth.uid === $staffUid || root.child('restaurants').child($restaurantId).child('ownerUid').val() === auth.uid)",
+          ".write": false
+        }
+      }
+    },
+
+    "kitchenSignals": {
+      "$restaurantId": {
+        ".read": "auth != null && (root.child('restaurants').child($restaurantId).child('ownerUid').val() === auth.uid || root.child('restaurantStaff').child($restaurantId).child(auth.uid).child('active').val() === true || auth.token.admin === true)",
+        ".write": false
+      }
+    },
+
+    "orders": {
+      "$orderId": {
+        ".read": "auth != null && (data.child('customerUid').val() === auth.uid || root.child('restaurants').child(data.child('restaurantId').val()).child('ownerUid').val() === auth.uid || root.child('restaurantStaff').child(data.child('restaurantId').val()).child(auth.uid).child('active').val() === true || auth.token.admin === true)",
+        ".write": false
+      }
+    },
+
+    "reservations": {
+      "$reservationId": {
+        ".read": "auth != null && (data.child('customerUid').val() === auth.uid || root.child('restaurants').child(data.child('restaurantId').val()).child('ownerUid').val() === auth.uid || root.child('restaurantStaff').child(data.child('restaurantId').val()).child(auth.uid).child('active').val() === true || auth.token.admin === true)",
+        ".write": false
+      }
+    },
+
+    "payments": {
+      "$paymentId": {
+        ".read": "auth != null && (data.child('customerUid').val() === auth.uid || root.child('restaurants').child(data.child('restaurantId').val()).child('ownerUid').val() === auth.uid || auth.token.admin === true)",
+        ".write": false
+      }
+    },
+
+    "notifications": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$notificationId": {
+          "read": {
+            ".write": "auth != null && auth.uid === $uid",
+            ".validate": "newData.isBoolean()"
+          }
+        }
+      }
+    },
+
+    "foodspot": {
+      ".read": false,
+      ".write": false
+    }
+  }
+}

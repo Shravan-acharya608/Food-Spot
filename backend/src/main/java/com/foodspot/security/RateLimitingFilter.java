@@ -35,7 +35,9 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         return !(path.startsWith("/api/payments")
                 || path.startsWith("/api/orders")
                 || path.startsWith("/api/reservations")
-                || path.startsWith("/api/public/qr"));
+                || path.startsWith("/api/public/qr")
+                || path.startsWith("/api/public/dine-in")
+                || path.startsWith("/api/whatsapp"));
     }
 
     @Override
@@ -45,6 +47,15 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         String key = resolveClientIp(request) + ":" + request.getRequestURI();
         long now = System.currentTimeMillis();
         long cutoff = now - 60_000L;
+
+        if (windows.size() > 5000) {
+            windows.entrySet().removeIf(entry -> {
+                Deque<Long> d = entry.getValue();
+                synchronized (d) {
+                    return d.isEmpty() || d.peekLast() < cutoff;
+                }
+            });
+        }
 
         Deque<Long> timestamps = windows.computeIfAbsent(key, k -> new ArrayDeque<>());
         synchronized (timestamps) {

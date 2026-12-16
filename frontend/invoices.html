@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Invoices — FoodSpot</title>
+  <title>Billing, Payments &amp; Invoices — FoodSpot</title>
   <link rel="stylesheet" href="css/styles.css">
   <link rel="stylesheet" href="css/dashboard.css">
 </head>
@@ -13,10 +13,18 @@
     <aside id="ownerSidebar"></aside>
     <main class="dashboard-main">
       <div class="flex-between mb-2">
-        <h1 style="margin:0;">Billing &amp; Invoices</h1>
+        <h1 style="margin:0;">Billing, Payments &amp; Invoices</h1>
         <select id="restSelector" class="form-control" style="max-width:260px;"></select>
       </div>
-      <div id="invoicesBox"></div>
+      <section class="card mb-2" id="payoutSummaryBanner"></section>
+      <section class="card mb-2">
+        <h2 style="margin-top:0;font-size:1.15rem;">Restaurant Order Invoices</h2>
+        <div id="invoicesBox"></div>
+      </section>
+      <section class="card">
+        <h2 style="margin-top:0;font-size:1.15rem;">Restaurant Payment Records (Isolated per Restaurant)</h2>
+        <div id="paymentsBox"></div>
+      </section>
     </main>
   </div>
   <footer id="appFooter"></footer>
@@ -30,27 +38,80 @@
 
     async function loadInvoices(restaurant) {
       const box = document.getElementById("invoicesBox");
-      if (!restaurant) { renderEmpty(box, "No restaurant selected"); return; }
+      const payBox = document.getElementById("paymentsBox");
+      const banner = document.getElementById("payoutSummaryBanner");
+      if (!restaurant) {
+        banner.innerHTML = "";
+        renderEmpty(box, "No restaurant selected");
+        payBox.innerHTML = "";
+        return;
+      }
       renderLoading(box, "Loading invoices...");
-      const orders = await api.get(`/restaurant/invoices?restaurantId=${encodeURIComponent(restaurant.id)}`);
-      if (!orders.length) { renderEmpty(box, "No invoices yet"); return; }
-      box.innerHTML = `<div class="table-wrap"><table class="data-table">
-        <thead><tr><th>Invoice No</th><th>Order No</th><th>Customer</th><th>Total</th><th>Payment</th><th>Date</th><th>PDF</th></tr></thead>
-        <tbody>${orders.map(o => `
-          <tr>
-            <td><strong>${escapeHtml(o.invoiceNumber)}</strong></td>
-            <td>${escapeHtml(o.orderNumber)}</td>
-            <td>${escapeHtml(o.customerName)}</td>
-            <td>${formatCurrency(o.total)}</td>
-            <td>${escapeHtml(o.paymentMethod)} (${escapeHtml(o.paymentStatus)})</td>
-            <td>${formatDate(o.createdAt)}</td>
-            <td><button class="btn btn-sm btn-primary dl-inv" data-id="${escapeHtml(o.id)}" data-num="${escapeHtml(o.orderNumber)}">Download</button></td>
-          </tr>`).join("")}</tbody>
-      </table></div>`;
+      renderLoading(payBox, "Loading payment records...");
 
-      box.querySelectorAll(".dl-inv").forEach(btn => {
-        btn.addEventListener("click", () => triggerAuthenticatedDownload(`/orders/${btn.dataset.id}/invoice`, `invoice-${btn.dataset.num}.pdf`));
-      });
+      const [orders, payments, payout] = await Promise.all([
+        api.get(`/restaurant/invoices?restaurantId=${encodeURIComponent(restaurant.id)}`),
+        api.get(`/restaurant/payments?restaurantId=${encodeURIComponent(restaurant.id)}`).catch(() => []),
+        api.get(`/owner/restaurants/${encodeURIComponent(restaurant.id)}/payout`).catch(() => null)
+      ]);
+
+      const routeActive = Boolean(payout?.directSettlementEnabled && payout?.razorpayAccountId);
+      banner.innerHTML = `
+        <div class="flex-between">
+          <div>
+            <span class="badge ${routeActive ? "badge-green" : "badge-amber"}">
+              ${routeActive ? `Direct Bank Settlement Active (${escapeHtml(payout.razorpayAccountId)})` : escapeHtml(payout?.payoutStatus === "BANK_DETAILS_SAVED" ? "Bank Saved • Route Activation Pending" : "Direct Payout Not Configured")}
+            </span>
+            <p class="small muted" style="margin:0.35rem 0 0;">
+              ${payout?.maskedAccountNumber ? `Bank: ${escapeHtml(payout.maskedAccountNumber)} (${escapeHtml(payout.ifscCode)}) • ` : ""}
+              ${payout?.upiVpa ? `UPI: ${escapeHtml(payout.upiVpa)} • ` : ""}
+              Platform Fee: ${payout?.platformFeePercent ?? 0}%
+            </p>
+          </div>
+          <a href="restaurant-profile.html" class="btn btn-sm btn-primary">Configure Bank / Direct Payout</a>
+        </div>`;
+
+      if (!orders.length) {
+        renderEmpty(box, "No invoices yet");
+      } else {
+        box.innerHTML = `<div class="table-wrap"><table class="data-table">
+          <thead><tr><th>Invoice No</th><th>Order No</th><th>Source</th><th>Customer</th><th>Total</th><th>Payment</th><th>Date</th><th>PDF</th></tr></thead>
+          <tbody>${orders.map(o => `
+            <tr>
+              <td><strong>${escapeHtml(o.invoiceNumber)}</strong></td>
+              <td>${escapeHtml(o.orderNumber)}</td>
+              <td><span class="badge badge-gray">${escapeHtml(o.source || "DIRECT")}</span></td>
+              <td>${escapeHtml(o.customerName)}</td>
+              <td>${formatCurrency(o.total)}</td>
+              <td>${escapeHtml(o.paymentMethod)} (${escapeHtml(o.paymentStatus)})</td>
+              <td>${formatDate(o.createdAt)}</td>
+              <td><button class="btn btn-sm btn-primary dl-inv" data-id="${escapeHtml(o.id)}" data-num="${escapeHtml(o.orderNumber)}">Download</button></td>
+            </tr>`).join("")}</tbody>
+        </table></div>`;
+
+        box.querySelectorAll(".dl-inv").forEach(btn => {
+          btn.addEventListener("click", () => triggerAuthenticatedDownload(`/orders/${btn.dataset.id}/invoice`, `invoice-${btn.dataset.num}.pdf`));
+        });
+      }
+
+      if (!payments.length) {
+        renderEmpty(payBox, "No payment records yet");
+      } else {
+        payBox.innerHTML = `<div class="table-wrap"><table class="data-table">
+          <thead><tr><th>Payment ID</th><th>Order ID</th><th>Gateway</th><th>Total Paid</th><th>Owner Share</th><th>Settlement</th><th>Status</th><th>Date</th></tr></thead>
+          <tbody>${payments.map(p => `
+            <tr>
+              <td class="small">${escapeHtml(p.id)}</td>
+              <td class="small">${escapeHtml(p.orderId)}</td>
+              <td>${escapeHtml(p.gateway)}${p.demoTransaction ? " (Sandbox)" : ""}</td>
+              <td><strong>${formatCurrency(p.amount)}</strong></td>
+              <td><strong>${formatCurrency(p.ownerShareAmount || p.amount)}</strong></td>
+              <td class="small">${p.settledToAccountId ? `<span class="badge badge-green">Direct ${escapeHtml(p.settledToAccountId)}</span>` : `<span class="badge badge-gray">Platform</span>`}</td>
+              <td><span class="badge ${p.status === "SUCCESS" ? "badge-green" : "badge-amber"}">${escapeHtml(p.status)}</span></td>
+              <td class="small">${formatDate(p.createdAt)}</td>
+            </tr>`).join("")}</tbody>
+        </table></div>`;
+      }
     }
 
     initSessionObserver("dashboard", {

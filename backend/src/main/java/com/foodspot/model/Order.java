@@ -19,6 +19,10 @@ public class Order {
     private OrderStatus status = OrderStatus.PLACED;
     private PaymentStatus paymentStatus = PaymentStatus.PENDING;
     private PaymentMethod paymentMethod;
+    private String paymentChannel;
+    private String upiTransactionRef;
+    private boolean payOnArrivalNotice = false;
+    private String customerArrivalMessage;
     private List<OrderItemSnapshot> itemsSnapshot = new ArrayList<>();
     private double subtotal;
     private double discount;
@@ -35,6 +39,17 @@ public class Order {
     private String tableReference;
     private OrderSource source = OrderSource.DIRECT;
     private int estimatedPreparationTimeMinutes = 25;
+    private boolean advanceOrder = false;
+    private long expectedArrivalAt;
+    private String expectedArrivalDisplay;
+    private long scheduledPrepStartAt;
+    private long estimatedReadyAt;
+    private boolean arrivalConfirmed = false;
+    private long arrivalConfirmedAt;
+    private boolean servingRequested = false;
+    private String linkedReservationId;
+    private String linkedReservationCode;
+    private int delayMinutes = 0;
     private String rejectionReason;
     private String cancellationReason;
     private String kitchenDelayNote;
@@ -76,6 +91,14 @@ public class Order {
     public void setPaymentStatus(PaymentStatus paymentStatus) { this.paymentStatus = paymentStatus; }
     public PaymentMethod getPaymentMethod() { return paymentMethod; }
     public void setPaymentMethod(PaymentMethod paymentMethod) { this.paymentMethod = paymentMethod; }
+    public String getPaymentChannel() { return paymentChannel; }
+    public void setPaymentChannel(String paymentChannel) { this.paymentChannel = paymentChannel; }
+    public String getUpiTransactionRef() { return upiTransactionRef; }
+    public void setUpiTransactionRef(String upiTransactionRef) { this.upiTransactionRef = upiTransactionRef; }
+    public boolean isPayOnArrivalNotice() { return payOnArrivalNotice; }
+    public void setPayOnArrivalNotice(boolean payOnArrivalNotice) { this.payOnArrivalNotice = payOnArrivalNotice; }
+    public String getCustomerArrivalMessage() { return customerArrivalMessage; }
+    public void setCustomerArrivalMessage(String customerArrivalMessage) { this.customerArrivalMessage = customerArrivalMessage; }
     public List<OrderItemSnapshot> getItemsSnapshot() { return itemsSnapshot; }
     public void setItemsSnapshot(List<OrderItemSnapshot> itemsSnapshot) { this.itemsSnapshot = itemsSnapshot != null ? itemsSnapshot : new ArrayList<>(); }
     public double getSubtotal() { return subtotal; }
@@ -108,6 +131,28 @@ public class Order {
     public void setSource(OrderSource source) { this.source = source; }
     public int getEstimatedPreparationTimeMinutes() { return estimatedPreparationTimeMinutes; }
     public void setEstimatedPreparationTimeMinutes(int estimatedPreparationTimeMinutes) { this.estimatedPreparationTimeMinutes = estimatedPreparationTimeMinutes; }
+    public boolean isAdvanceOrder() { return advanceOrder; }
+    public void setAdvanceOrder(boolean advanceOrder) { this.advanceOrder = advanceOrder; }
+    public long getExpectedArrivalAt() { return expectedArrivalAt; }
+    public void setExpectedArrivalAt(long expectedArrivalAt) { this.expectedArrivalAt = expectedArrivalAt; }
+    public String getExpectedArrivalDisplay() { return expectedArrivalDisplay; }
+    public void setExpectedArrivalDisplay(String expectedArrivalDisplay) { this.expectedArrivalDisplay = expectedArrivalDisplay; }
+    public long getScheduledPrepStartAt() { return scheduledPrepStartAt; }
+    public void setScheduledPrepStartAt(long scheduledPrepStartAt) { this.scheduledPrepStartAt = scheduledPrepStartAt; }
+    public long getEstimatedReadyAt() { return estimatedReadyAt; }
+    public void setEstimatedReadyAt(long estimatedReadyAt) { this.estimatedReadyAt = estimatedReadyAt; }
+    public boolean isArrivalConfirmed() { return arrivalConfirmed; }
+    public void setArrivalConfirmed(boolean arrivalConfirmed) { this.arrivalConfirmed = arrivalConfirmed; }
+    public long getArrivalConfirmedAt() { return arrivalConfirmedAt; }
+    public void setArrivalConfirmedAt(long arrivalConfirmedAt) { this.arrivalConfirmedAt = arrivalConfirmedAt; }
+    public boolean isServingRequested() { return servingRequested; }
+    public void setServingRequested(boolean servingRequested) { this.servingRequested = servingRequested; }
+    public String getLinkedReservationId() { return linkedReservationId; }
+    public void setLinkedReservationId(String linkedReservationId) { this.linkedReservationId = linkedReservationId; }
+    public String getLinkedReservationCode() { return linkedReservationCode; }
+    public void setLinkedReservationCode(String linkedReservationCode) { this.linkedReservationCode = linkedReservationCode; }
+    public int getDelayMinutes() { return delayMinutes; }
+    public void setDelayMinutes(int delayMinutes) { this.delayMinutes = delayMinutes; }
     public String getRejectionReason() { return rejectionReason; }
     public void setRejectionReason(String rejectionReason) { this.rejectionReason = rejectionReason; }
     public String getCancellationReason() { return cancellationReason; }

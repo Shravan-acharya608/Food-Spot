@@ -6,6 +6,10 @@ public class DineInSession {
     private String tableId;
     private String tableNumber;
     private String qrToken;
+    private String customerUid;
+    private String sessionSecret;
+    private String sessionCode;
+    private String reservationId;
     private String sessionStatus = "ACTIVE"; // ACTIVE, BILL_REQUESTED, CLOSED, EXPIRED
     private boolean billRequested = false;
     private long openedAt;
@@ -24,6 +28,14 @@ public class DineInSession {
     public void setTableNumber(String tableNumber) { this.tableNumber = tableNumber; }
     public String getQrToken() { return qrToken; }
     public void setQrToken(String qrToken) { this.qrToken = qrToken; }
+    public String getCustomerUid() { return customerUid; }
+    public void setCustomerUid(String customerUid) { this.customerUid = customerUid; }
+    public String getSessionSecret() { return sessionSecret; }
+    public void setSessionSecret(String sessionSecret) { this.sessionSecret = sessionSecret; }
+    public String getSessionCode() { return sessionCode; }
+    public void setSessionCode(String sessionCode) { this.sessionCode = sessionCode; }
+    public String getReservationId() { return reservationId; }
+    public void setReservationId(String reservationId) { this.reservationId = reservationId; }
     public String getSessionStatus() { return sessionStatus; }
     public void setSessionStatus(String sessionStatus) { this.sessionStatus = sessionStatus; }
     public boolean isBillRequested() { return billRequested; }

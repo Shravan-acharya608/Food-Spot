@@ -40,4 +40,12 @@ public class AuthenticatedUser {
     public boolean isAdmin() {
         return hasRole(UserRole.PLATFORM_ADMIN);
     }
+
+    public boolean hasNonCustomerRole() {
+        return roles != null && roles.stream().anyMatch(r -> r != UserRole.CUSTOMER);
+    }
+
+    public boolean isPureCustomer() {
+        return hasRole(UserRole.CUSTOMER) && !hasNonCustomerRole();
+    }
 }

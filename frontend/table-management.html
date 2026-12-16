@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Table Management — FoodSpot</title>
+  <title>Table &amp; Session Management — FoodSpot</title>
   <link rel="stylesheet" href="css/styles.css">
   <link rel="stylesheet" href="css/dashboard.css">
 </head>
@@ -13,18 +13,24 @@
     <aside id="ownerSidebar"></aside>
     <main class="dashboard-main">
       <div class="flex-between mb-2">
-        <h1 style="margin:0;">Table Management</h1>
+        <h1 style="margin:0;">Table &amp; Active Dining Session Management</h1>
         <select id="restSelector" class="form-control" style="max-width:260px;"></select>
       </div>
       <section class="card mb-2">
         <h3 style="margin-top:0;">Add Table</h3>
         <form id="tableForm" class="form-row">
-          <div class="form-group"><label>Table Number *</label><input id="tNum" class="form-control" placeholder="T01" required></div>
+          <div class="form-group"><label>Table Number *</label><input id="tNum" class="form-control" placeholder="1" required></div>
           <div class="form-group"><label>Capacity *</label><input id="tCap" class="form-control" type="number" min="1" value="4" required></div>
           <div class="form-group"><label>Section</label><input id="tSec" class="form-control" value="Main Hall"></div>
           <div class="form-group" style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-primary">Add Table</button></div>
         </form>
       </section>
+
+      <section class="card mb-2">
+        <h3 style="margin-top:0;">Active Dine-In Sessions</h3>
+        <div id="sessionsBox"></div>
+      </section>
+
       <div id="tablesGrid" class="grid grid-3"></div>
     </main>
   </div>
@@ -33,7 +39,7 @@
     import { initSessionObserver } from "./js/auth.js";
     import { api } from "./js/api.js";
     import { loadManagedRestaurants } from "./js/owner-context.js";
-    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, formatDate, renderLoading, renderEmpty, showToast } from "./js/ui.js";
 
     renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "table-management.html");
     let activeRest = null;
@@ -41,18 +47,46 @@
     async function loadTables(restaurant) {
       activeRest = restaurant;
       const box = document.getElementById("tablesGrid");
-      if (!restaurant) { renderEmpty(box, "No restaurant selected"); return; }
+      const sessBox = document.getElementById("sessionsBox");
+      if (!restaurant) { renderEmpty(box, "No restaurant selected"); sessBox.innerHTML = ""; return; }
       renderLoading(box, "Loading tables...");
-      const tables = await api.get(`/owner/restaurants/${restaurant.id}/tables`);
+
+      const [tables, sessions] = await Promise.all([
+        api.get(`/owner/restaurants/${restaurant.id}/tables`),
+        api.get(`/owner/restaurants/${restaurant.id}/dine-in/sessions`).catch(() => [])
+      ]);
+
+      if (!sessions.length) {
+        sessBox.innerHTML = `<p class="small muted">No active dine-in table sessions right now.</p>`;
+      } else {
+        sessBox.innerHTML = sessions.map(s => `
+          <div class="flex-between small" style="padding:0.5rem 0;border-bottom:1px solid var(--border);">
+            <div>
+              <strong>Table ${escapeHtml(s.tableNumber)}</strong>
+              <span class="badge ${s.billRequested ? "badge-red" : "badge-green"}">${escapeHtml(s.sessionStatus)}</span>
+              <div class="muted">Opened: ${formatDate(s.openedAt)} • Code: ${escapeHtml(s.sessionCode || "—")}</div>
+            </div>
+            <button class="btn btn-sm btn-primary close-sess-btn" data-id="${escapeHtml(s.id)}">Close Session &amp; Free Table</button>
+          </div>
+        `).join("");
+        sessBox.querySelectorAll(".close-sess-btn").forEach(btn => {
+          btn.addEventListener("click", async () => {
+            await api.post(`/owner/restaurants/${activeRest.id}/dine-in/sessions/${btn.dataset.id}/close`, {});
+            showToast("Session closed and table freed", "success");
+            loadTables(activeRest);
+          });
+        });
+      }
+
       if (!tables.length) {
-        renderEmpty(box, "No tables added yet", "Add tables to accept reservations and generate table QR codes.");
+        renderEmpty(box, "No tables added yet", "Add tables so customers scanning your common QR can select their table number.");
         return;
       }
       box.innerHTML = tables.map(t => `
         <article class="card">
           <div class="flex-between">
             <h3 style="margin:0;">Table ${escapeHtml(t.tableNumber)}</h3>
-            <span class="badge badge-green">${escapeHtml(t.status)}</span>
+            <span class="badge ${t.status === "AVAILABLE" ? "badge-green" : "badge-amber"}">${escapeHtml(t.status)}</span>
           </div>
           <p class="small muted">${escapeHtml(t.section)} • Capacity: ${t.capacity} guests</p>
           <div class="form-group">
@@ -62,7 +96,7 @@
             </select>
           </div>
           <div class="flex-row">
-            <a href="qr-management.html" class="btn btn-sm btn-outline">Manage QR</a>
+            <a href="qr-management.html" class="btn btn-sm btn-outline">Common QR</a>
             <button class="btn btn-sm btn-danger del-tbl-btn" data-id="${escapeHtml(t.id)}">Delete</button>
           </div>
         </article>

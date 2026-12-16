@@ -5,6 +5,7 @@ import com.foodspot.model.AppNotification;
 import com.foodspot.model.FavouriteItem;
 import com.foodspot.model.Review;
 import com.foodspot.model.SupportTicket;
+import com.foodspot.security.AuthenticatedUser;
 import com.foodspot.security.PermissionGuard;
 import com.foodspot.service.FavouriteService;
 import com.foodspot.service.NotificationService;
@@ -61,22 +62,30 @@ public class NotificationReviewSupportController {
 
     @PostMapping("/api/reviews")
     public ApiResponse<Review> createReview(@Valid @RequestBody ReviewCreateRequest req) {
-        return ApiResponse.ok("Review published", reviewService.createReview(permissionGuard.currentUser(), req));
+        AuthenticatedUser user = permissionGuard.currentUser();
+        permissionGuard.requireCustomerOnly(user);
+        return ApiResponse.ok("Review published", reviewService.createReview(user, req));
     }
 
     @GetMapping("/api/me/favourites")
     public ApiResponse<List<FavouriteItem>> myFavourites() {
-        return ApiResponse.ok(favouriteService.listFavourites(permissionGuard.currentUser().getUid()));
+        AuthenticatedUser user = permissionGuard.currentUser();
+        permissionGuard.requireCustomerOnly(user);
+        return ApiResponse.ok(favouriteService.listFavourites(user.getUid()));
     }
 
     @PostMapping("/api/me/favourites")
     public ApiResponse<FavouriteItem> addFavourite(@Valid @RequestBody FavouriteRequest req) {
-        return ApiResponse.ok("Saved to favourites", favouriteService.addFavourite(permissionGuard.currentUser().getUid(), req));
+        AuthenticatedUser user = permissionGuard.currentUser();
+        permissionGuard.requireCustomerOnly(user);
+        return ApiResponse.ok("Saved to favourites", favouriteService.addFavourite(user.getUid(), req));
     }
 
     @DeleteMapping("/api/me/favourites/{favId}")
     public ApiResponse<Void> removeFavourite(@PathVariable String favId) {
-        favouriteService.removeFavourite(permissionGuard.currentUser().getUid(), favId);
+        AuthenticatedUser user = permissionGuard.currentUser();
+        permissionGuard.requireCustomerOnly(user);
+        favouriteService.removeFavourite(user.getUid(), favId);
         return ApiResponse.ok("Removed from favourites", null);
     }
 

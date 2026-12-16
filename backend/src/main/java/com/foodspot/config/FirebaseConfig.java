@@ -6,6 +6,7 @@ import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.cloud.FirestoreClient;
+import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.messaging.FirebaseMessaging;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
@@ -59,9 +60,28 @@ public class FirebaseConfig {
             log.info("Firebase Admin SDK initialized successfully for project '{}'.",
                     properties.getFirebaseProjectId() == null || properties.getFirebaseProjectId().isBlank()
                             ? "(from service account)" : properties.getFirebaseProjectId());
+            logProductionReadinessSummary();
         } catch (Exception ex) {
             this.configured = false;
             log.error("Failed to initialize Firebase Admin SDK: {}", ex.getMessage());
+        }
+    }
+
+    private void logProductionReadinessSummary() {
+        if (!properties.isQrSecretStrong()) {
+            log.warn("QR_HMAC_SECRET is unset or shorter than 32 chars. Configure a strong random secret in environment variables.");
+        }
+        if (!properties.isRazorpayConfigured()) {
+            log.warn("Razorpay keys are not configured. Online payments will stay unavailable (demo mode: {}).",
+                    properties.isDemoPaymentEnabled());
+        } else if (properties.getRazorpayWebhookSecret() == null || properties.getRazorpayWebhookSecret().isBlank()) {
+            log.warn("PAYMENT_WEBHOOK_SECRET is unset; Razorpay webhook signature checks will fail until set.");
+        }
+        if (properties.isWhatsappConfigured() && (properties.getWhatsappAppSecret() == null || properties.getWhatsappAppSecret().isBlank())) {
+            log.warn("WHATSAPP_APP_SECRET is unset; incoming Meta WhatsApp webhook POSTs will be rejected unless signature validation is configured.");
+        }
+        if (!properties.isWhatsappBusinessNumberConfigured()) {
+            log.info("WHATSAPP_BUSINESS_NUMBER not configured globally; restaurant-specific WhatsApp links fall back to each restaurant's configured WhatsApp/contact phone.");
         }
     }
 
@@ -112,5 +132,12 @@ public class FirebaseConfig {
             return null;
         }
         return FirebaseMessaging.getInstance();
+    }
+
+    public FirebaseDatabase getDatabase() {
+        if (!isConfigured() || properties.getFirebaseDatabaseUrl() == null || properties.getFirebaseDatabaseUrl().isBlank()) {
+            return null;
+        }
+        return FirebaseDatabase.getInstance();
     }
 }

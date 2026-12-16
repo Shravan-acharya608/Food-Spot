@@ -1,5 +1,8 @@
 server:
   port: ${PORT:8080}
+  compression:
+    enabled: true
+    min-response-size: 1024
   error:
     include-message: never
     include-stacktrace: never
@@ -21,21 +24,28 @@ foodspot:
   frontend-public-url: ${FRONTEND_PUBLIC_URL:http://localhost:5000}
   initial-admin-email: ${INITIAL_ADMIN_EMAIL:}
   initial-admin-uid: ${INITIAL_ADMIN_UID:}
-  payment-provider: ${PAYMENT_PROVIDER:DEMO}
+  payment-provider: ${PAYMENT_PROVIDER:RAZORPAY}
   razorpay-key-id: ${PAYMENT_GATEWAY_KEY_ID:}
   razorpay-key-secret: ${PAYMENT_GATEWAY_KEY_SECRET:}
   razorpay-webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
-  demo-payment-enabled: ${DEMO_PAYMENT_ENABLED:true}
+  demo-payment-enabled: ${DEMO_PAYMENT_ENABLED:false}
+  allow-unsigned-webhooks: ${ALLOW_UNSIGNED_WEBHOOKS:false}
   email-api-key: ${EMAIL_API_KEY:}
   email-api-url: ${EMAIL_API_URL:}
-  email-from: ${EMAIL_FROM:noreply@foodspot.example.com}
+  email-from: ${EMAIL_FROM:}
   maps-api-key: ${MAPS_API_KEY:}
   phone-otp-enabled: ${PHONE_OTP_ENABLED:false}
   rate-limit-per-minute: ${RATE_LIMIT_PER_MINUTE:60}
-  qr-hmac-secret: ${QR_HMAC_SECRET:change-me-in-production-32-chars-min}
+  qr-hmac-secret: ${QR_HMAC_SECRET:}
   tax-rate-percent: ${TAX_RATE_PERCENT:5.0}
   default-packaging-fee: ${DEFAULT_PACKAGING_FEE:15.0}
   default-delivery-fee: ${DEFAULT_DELIVERY_FEE:35.0}
+  whatsapp-verify-token: ${WHATSAPP_VERIFY_TOKEN:}
+  whatsapp-access-token: ${WHATSAPP_ACCESS_TOKEN:}
+  whatsapp-phone-number-id: ${WHATSAPP_PHONE_NUMBER_ID:}
+  whatsapp-app-secret: ${WHATSAPP_APP_SECRET:}
+  whatsapp-business-number: ${WHATSAPP_BUSINESS_NUMBER:}
+  whatsapp-graph-api-base-url: ${WHATSAPP_GRAPH_API_BASE_URL:https://graph.facebook.com/v20.0}
 
 logging:
   level:

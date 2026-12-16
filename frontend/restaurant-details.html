@@ -4,9 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Restaurant Menu — FoodSpot</title>
+  <link rel="preconnect" href="https://foodspot-backend-gt62.onrender.com" crossorigin>
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/styles.css">
 </head>
-<body>
+<body style="padding-bottom:84px;">
   <header id="appHeader"></header>
 
   <main class="container section">
@@ -25,38 +27,34 @@
         <div id="menuContainer"></div>
       </section>
 
-      <section id="reserve" class="card">
-        <h2 style="margin-top:0;">Book a Table</h2>
-        <form id="reservationForm">
-          <div class="form-row">
-            <div class="form-group">
-              <label for="resDate">Date</label>
-              <input id="resDate" class="form-control" type="date" required>
-            </div>
-            <div class="form-group">
-              <label for="resTime">Time</label>
-              <input id="resTime" class="form-control" type="time" value="19:30" required>
-            </div>
-            <div class="form-group">
-              <label for="resGuests">Guests</label>
-              <input id="resGuests" class="form-control" type="number" min="1" max="20" value="2" required>
-            </div>
-            <div class="form-group">
-              <label for="resSeating">Seating Preference</label>
-              <select id="resSeating" class="form-control">
-                <option value="Indoor">Indoor</option>
-                <option value="Outdoor">Outdoor</option>
-                <option value="Window">Window</option>
-                <option value="Family Section">Family Section</option>
-              </select>
-            </div>
+      <section id="preorderCard" class="card" style="border-left:5px solid var(--primary);background:#fff9f9;">
+        <div class="flex-between">
+          <div>
+            <span class="badge badge-amber">Booking for Today Only (<span id="todayDateLabel"></span> · IST)</span>
+            <h2 style="margin:0.35rem 0 0.25rem;">Pre-Order on the Way</h2>
+            <p class="small muted" style="margin:0;">Select dishes above, pick your arrival time today, complete verified online payment via Razorpay, then scan any table QR when seated.</p>
+          </div>
+        </div>
+        <div class="form-row mt-2" style="align-items:flex-end;">
+          <div class="form-group">
+            <label for="preorderArrivalTime">Expected Arrival Time Today (IST) *</label>
+            <input id="preorderArrivalTime" class="form-control" type="time" required>
           </div>
           <div class="form-group">
-            <label for="resRequests">Special Requests</label>
-            <input id="resRequests" class="form-control" type="text" placeholder="High chair, birthday note, allergies...">
+            <label for="preorderNote">Message for Kitchen (Optional)</label>
+            <input id="preorderNote" class="form-control" type="text" placeholder="e.g. Reaching by 1:00 PM, prepare fresh">
           </div>
-          <button type="submit" class="btn btn-primary">Request Reservation</button>
-        </form>
+          <div class="form-group" style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+            <button type="button" id="goOnlinePreorderBtn" class="btn btn-primary">Pre-Order &amp; Pay Online</button>
+          </div>
+        </div>
+        <div class="flex-row small">
+          <span class="muted">Quick times:</span>
+          <button type="button" class="btn btn-sm btn-outline quick-time-btn" data-mins="30">+30 mins</button>
+          <button type="button" class="btn btn-sm btn-outline quick-time-btn" data-mins="45">+45 mins</button>
+          <button type="button" class="btn btn-sm btn-outline quick-time-btn" data-mins="60">+1 hr</button>
+          <a href="checkout.html?mode=DINE_IN" class="btn btn-sm btn-secondary">Already Seated? Order to Table</a>
+        </div>
       </section>
 
       <section class="card">
@@ -66,20 +64,65 @@
     </div>
   </main>
 
+  <!-- Sticky 2-3 Tap En-Route Quick Booking Bar -->
+  <div id="rdStickyBar" style="display:none;position:fixed;left:0;right:0;bottom:0;z-index:95;background:var(--surface);border-top:2px solid var(--primary);box-shadow:0 -4px 18px rgba(0,0,0,0.12);padding:0.75rem 1rem;">
+    <div class="container flex-between" style="gap:0.75rem;">
+      <div>
+        <strong id="rdStickySummary" style="font-size:1rem;">0 items • ₹0.00</strong>
+        <div class="small muted">Today (IST) en-route booking • Ready when you arrive</div>
+      </div>
+      <button id="rdStickyBookBtn" type="button" class="btn btn-primary">Pick Arrival Time &amp; Pay →</button>
+    </div>
+  </div>
+
   <footer id="appFooter"></footer>
 
   <script type="module">
-    import { initSessionObserver, getCachedSession } from "./js/auth.js";
+    import { initSessionObserver, getCachedSession, loginWithGoogle, mapAuthError, hasNonCustomerRole } from "./js/auth.js";
     import { api } from "./js/api.js";
     import { escapeHtml, formatCurrency, formatDate, imgWithFallback, renderLoading, renderEmpty, renderError, openModal, closeModal, showToast } from "./js/ui.js";
+    import {
+      renderPaymentChannelSelector, bindPaymentChannelRadios,
+      getSelectedPaymentChannel, launchGatewayCheckout
+    } from "./js/payment-ui.js";
 
     const params = new URLSearchParams(window.location.search);
     const restaurantIdParam = params.get("id");
     const slugParam = params.get("slug");
     let currentRestaurant = null;
     let menuData = { categories: [], items: [] };
+    let pubCfg = { paymentProvider: "UNCONFIGURED", demoPaymentEnabled: false, taxRatePercent: 5 };
+    const quickSelection = new Map();
 
     initSessionObserver("restaurants");
+
+    function updateQuickStickyBar() {
+      const bar = document.getElementById("rdStickyBar");
+      let totalQty = 0;
+      let subtotal = 0;
+      quickSelection.forEach(({ item, qty }) => {
+        totalQty += qty;
+        subtotal += Number(item.price || 0) * qty;
+      });
+      if (totalQty === 0) {
+        bar.style.display = "none";
+        return;
+      }
+      bar.style.display = "block";
+      document.getElementById("rdStickySummary").textContent =
+        `${totalQty} item${totalQty > 1 ? "s" : ""} • ${formatCurrency(subtotal)} + tax`;
+    }
+
+    function adjustQuickItem(itemId, delta) {
+      const item = (menuData.items || []).find(i => i.id === itemId);
+      if (!item) return;
+      const cur = quickSelection.get(itemId)?.qty || 0;
+      const next = Math.max(0, Math.min(20, cur + delta));
+      if (next === 0) quickSelection.delete(itemId);
+      else quickSelection.set(itemId, { item, qty: next });
+      renderMenu(document.getElementById("menuSearch").value);
+      updateQuickStickyBar();
+    }
 
     async function loadRestaurant() {
       const bannerEl = document.getElementById("restaurantBanner");
@@ -107,11 +150,12 @@
                   <img src="${escapeHtml(logo.src)}" alt="Logo" style="width:64px;height:64px;border-radius:12px;object-fit:cover;border:1px solid var(--border);" onerror="this.src='${escapeHtml(logo.fallback)}'">
                   <div>
                     <h1 style="margin:0;">${escapeHtml(currentRestaurant.name)}</h1>
-                    <p class="muted small" style="margin:0.2rem 0;">${escapeHtml((currentRestaurant.cuisineTypes || []).join(", "))} • ★ ${currentRestaurant.rating || "New"} (${currentRestaurant.reviewCount || 0} reviews)</p>
+                    <p class="muted small" style="margin:0.2rem 0;">${escapeHtml((currentRestaurant.vendorType || "RESTAURANT").replaceAll("_", " "))} • ${escapeHtml((currentRestaurant.cuisineTypes || []).join(", "))} • ★ ${currentRestaurant.rating || "New"} (${currentRestaurant.reviewCount || 0} reviews)</p>
                   </div>
                 </div>
                 <div class="flex-row">
                   <span class="badge ${acceptingOrders ? "badge-green" : "badge-red"}">${acceptingOrders ? "Accepting Orders" : "Currently Closed"}</span>
+                  <a href="#preorderCard" class="btn btn-sm btn-primary">Pre-Order for Today</a>
                   <button id="favRestaurantBtn" class="btn btn-sm btn-outline">♥ Save Favourite</button>
                 </div>
               </div>
@@ -138,11 +182,13 @@
           }
         });
 
-        const [menu, offers, reviews] = await Promise.all([
+        const [menu, offers, reviews, cfg] = await Promise.all([
           api.get(`/restaurants/${currentRestaurant.id}/menu`),
           api.get(`/restaurants/${currentRestaurant.id}/coupons/public`).catch(() => []),
-          api.get(`/reviews/restaurant/${currentRestaurant.id}`).catch(() => [])
+          api.get(`/reviews/restaurant/${currentRestaurant.id}`).catch(() => []),
+          api.get("/public/config").catch(() => pubCfg)
         ]);
+        pubCfg = cfg || pubCfg;
 
         menuData = menu;
         renderOffers(offers);
@@ -182,19 +228,39 @@
                 const img = imgWithFallback(item.imageUrl, "food");
                 const isAvailable = item.availability === "AVAILABLE";
                 return `
-                  <article class="card" style="display:flex;gap:1rem;align-items:center;">
-                    <img src="${escapeHtml(img.src)}" alt="${escapeHtml(item.name)}" style="width:92px;height:92px;border-radius:10px;object-fit:cover;flex-shrink:0;" onerror="this.src='${escapeHtml(img.fallback)}'">
+                  <article class="card menu-item-row" style="display:flex;gap:1rem;align-items:flex-start;">
+                    <div class="menu-item-media" style="flex-shrink:0;width:112px;">
+                      <img src="${escapeHtml(img.src)}" alt="${escapeHtml(item.name)}" style="width:112px;height:92px;border-radius:10px;object-fit:cover;" onerror="this.src='${escapeHtml(img.fallback)}'">
+                      ${item.videoUrl ? `<video src="${escapeHtml(item.videoUrl)}" controls muted playsinline preload="metadata" style="width:112px;height:68px;border-radius:8px;object-fit:cover;margin-top:0.35rem;background:#111;"></video>` : ""}
+                    </div>
                     <div style="flex:1;min-width:0;">
                       <div class="flex-between">
                         <span class="veg-dot ${item.foodType === "NON_VEG" ? "non-veg" : ""}"></span>
                         <strong>${formatCurrency(item.price)}</strong>
                       </div>
                       <h4 style="margin:0.25rem 0;">${escapeHtml(item.name)}</h4>
-                      <p class="small muted" style="margin:0 0 0.4rem;">${escapeHtml(item.description || "")}</p>
-                      ${item.allergenInformation ? `<p class="small muted" style="margin:0 0 0.4rem;">Allergens: ${escapeHtml(item.allergenInformation)}</p>` : ""}
-                      <button class="btn btn-sm ${isAvailable ? "btn-primary" : "btn-outline"} add-to-cart-btn" data-id="${escapeHtml(item.id)}" ${isAvailable ? "" : "disabled"}>
-                        ${isAvailable ? "Customize &amp; Add" : escapeHtml(item.availability.replaceAll("_", " "))}
-                      </button>
+                      <p class="small muted" style="margin:0 0 0.25rem;">${escapeHtml(item.description || "")}</p>
+                      <p class="small muted" style="margin:0 0 0.4rem;">Prep time: ~${item.preparationTimeMinutes || 15} mins${item.allergenInformation ? ` • Allergens: ${escapeHtml(item.allergenInformation)}` : ""}</p>
+                      ${(() => {
+                        const qQty = quickSelection.get(item.id)?.qty || 0;
+                        const hasOpts = (item.customizationGroups || []).length > 0 || (item.addOns || []).length > 0 || (item.spiceLevels || []).length > 0;
+                        if (!isAvailable) {
+                          return `<button class="btn btn-sm btn-outline" disabled>${escapeHtml(item.availability.replaceAll("_", " "))}</button>`;
+                        }
+                        return `
+                          <div class="flex-row" style="gap:0.45rem;align-items:center;">
+                            ${qQty > 0 ? `
+                              <div class="flex-row" style="background:var(--primary-soft);border-radius:8px;padding:0.2rem 0.4rem;gap:0.45rem;">
+                                <button type="button" class="btn btn-sm btn-outline rd-qty-dec" data-id="${escapeHtml(item.id)}">−</button>
+                                <strong>${qQty}</strong>
+                                <button type="button" class="btn btn-sm btn-primary rd-qty-inc" data-id="${escapeHtml(item.id)}">+</button>
+                              </div>
+                            ` : `
+                              <button type="button" class="btn btn-sm btn-primary rd-qty-inc" data-id="${escapeHtml(item.id)}">+ Add</button>
+                            `}
+                            ${hasOpts ? `<button type="button" class="btn btn-sm btn-outline add-to-cart-btn" data-id="${escapeHtml(item.id)}">Customize</button>` : ""}
+                          </div>`;
+                      })()}
                     </div>
                   </article>`;
               }).join("")}
@@ -202,6 +268,8 @@
           </div>`;
       }).join("");
 
+      el.querySelectorAll(".rd-qty-inc").forEach(btn => btn.addEventListener("click", () => adjustQuickItem(btn.dataset.id, 1)));
+      el.querySelectorAll(".rd-qty-dec").forEach(btn => btn.addEventListener("click", () => adjustQuickItem(btn.dataset.id, -1)));
       el.querySelectorAll(".add-to-cart-btn").forEach(btn => {
         btn.addEventListener("click", () => openItemModal(btn.dataset.id));
       });
@@ -269,6 +337,10 @@
 
       document.getElementById("addItemModalForm").addEventListener("submit", async (e) => {
         e.preventDefault();
+        if (hasNonCustomerRole(getCachedSession())) {
+          showToast("Owner, Kitchen Staff, and Admin accounts cannot order as a Customer. Sign out to use a Customer account.", "error");
+          return;
+        }
         const selectedCustomizationIds = Array.from(document.querySelectorAll('#addItemModalForm input[name^="cust_"]:checked')).map(el => el.value);
         const selectedAddOnIds = Array.from(document.querySelectorAll('#addItemModalForm .addon-check:checked')).map(el => el.value);
         const payload = {
@@ -319,30 +391,212 @@
 
     document.getElementById("menuSearch").addEventListener("input", (e) => renderMenu(e.target.value));
 
-    document.getElementById("reservationForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (!getCachedSession()) {
-        showToast("Please sign in to make a reservation.", "error");
-        window.location.href = `login.html?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
-        return;
-      }
-      try {
-        const res = await api.post("/reservations", {
-          restaurantId: currentRestaurant.id,
-          date: document.getElementById("resDate").value,
-          time: document.getElementById("resTime").value,
-          guestCount: Number(document.getElementById("resGuests").value),
-          seatingPreference: document.getElementById("resSeating").value,
-          specialRequests: document.getElementById("resRequests").value.trim()
-        });
-        showToast(`Reservation ${res.reservationCode} submitted (Table ${res.tableNumber})!`, "success");
-        e.target.reset();
-      } catch (err) {
-        showToast(err.message, "error");
-      }
+    function istTimeString(minsAhead = 45) {
+      const istMs = Date.now() + (5.5 * 3600_000) + (minsAhead * 60_000);
+      const d = new Date(istMs);
+      const pad = n => String(n).padStart(2, "0");
+      return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+    }
+
+    function setQuickArrivalTime(minsAhead = 45) {
+      document.getElementById("preorderArrivalTime").value = istTimeString(minsAhead);
+    }
+
+    document.getElementById("todayDateLabel").textContent = new Date().toLocaleDateString("en-IN", {
+      timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", year: "numeric"
+    });
+    setQuickArrivalTime(45);
+
+    document.querySelectorAll(".quick-time-btn").forEach(b => {
+      b.addEventListener("click", () => setQuickArrivalTime(Number(b.dataset.mins || 45)));
     });
 
-    document.getElementById("resDate").valueAsDate = new Date();
+    async function openQuickPreOrderModal(defaultArrivalHhMm = null, defaultNote = "") {
+      if (!currentRestaurant) return;
+      if (quickSelection.size === 0) {
+        navigatePreOrderCheckout();
+        return;
+      }
+      pubCfg = await api.get("/public/config").catch(() => pubCfg);
+      const provider = pubCfg.paymentProvider;
+      const canPayOnline = provider === "RAZORPAY" || (provider === "DEMO_SANDBOX" && pubCfg.demoPaymentEnabled);
+      const paymentMethodValue = provider === "RAZORPAY" ? "ONLINE_RAZORPAY" : "DEMO_SANDBOX";
+
+      let subtotal = 0;
+      const lines = [];
+      quickSelection.forEach(({ item, qty }) => {
+        const line = Number(item.price || 0) * qty;
+        subtotal += line;
+        lines.push(`<div class="flex-between small" style="padding:0.2rem 0;"><span><strong>${qty}×</strong> ${escapeHtml(item.name)}</span><strong>${formatCurrency(line)}</strong></div>`);
+      });
+      const estTax = subtotal * ((Number(pubCfg.taxRatePercent ?? 5)) / 100);
+      const estTotal = subtotal + estTax;
+      const todayLabel = new Date().toLocaleDateString("en-IN", {
+        timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short"
+      });
+      const chosenTime = defaultArrivalHhMm || document.getElementById("preorderArrivalTime")?.value || istTimeString(45);
+
+      openModal(`En-Route Order • ${escapeHtml(currentRestaurant.name)}`, `
+        <form id="rdQuickCheckoutForm">
+          <div class="card mb-2" style="padding:0.75rem;background:#f8fafc;">
+            ${lines.join("")}
+            <hr style="border:none;border-top:1px solid var(--border);margin:0.45rem 0;">
+            <div class="flex-between small"><span>Est. Tax</span><span>${formatCurrency(estTax)}</span></div>
+            <div class="flex-between mt-1"><strong>Total Payable</strong><strong>${formatCurrency(estTotal)}</strong></div>
+          </div>
+
+          <div class="form-group">
+            <label for="rdModalArrival">Expected Arrival Time Today (${escapeHtml(todayLabel)} · IST) *</label>
+            <div class="flex-row mb-1">
+              <button type="button" class="btn btn-sm btn-outline rd-m-qtime" data-mins="20">+20m</button>
+              <button type="button" class="btn btn-sm btn-outline rd-m-qtime" data-mins="30">+30m</button>
+              <button type="button" class="btn btn-sm btn-outline rd-m-qtime" data-mins="45">+45m</button>
+              <button type="button" class="btn btn-sm btn-outline rd-m-qtime" data-mins="60">+1 hr</button>
+            </div>
+            <input id="rdModalArrival" class="form-control" type="time" value="${escapeHtml(chosenTime)}" required>
+          </div>
+          <div class="form-group">
+            <label for="rdModalNote">Kitchen Note (Optional)</label>
+            <input id="rdModalNote" class="form-control" value="${escapeHtml(defaultNote || document.getElementById("preorderNote")?.value || "")}" placeholder="e.g. Reaching by 1:00 PM">
+          </div>
+
+          <div class="form-group">
+            <label>Choose Payment App / Gateway</label>
+            ${canPayOnline ? renderPaymentChannelSelector("GPAY", "rdPayChan") : `
+              <div class="notice-banner" style="margin:0;">
+                <strong>Online Payment Gateway Required:</strong> Razorpay keys have not been configured on the backend yet.
+              </div>
+            `}
+          </div>
+
+          <button id="rdModalPayBtn" type="submit" class="btn btn-primary" style="width:100%;" ${canPayOnline ? "" : "disabled"}>
+            ${!canPayOnline ? "Gateway Not Configured" : (getCachedSession() ? `Pay ${formatCurrency(estTotal)} & Book Pre-Order` : `Continue with Google (1 Tap) & Pay ${formatCurrency(estTotal)}`)}
+          </button>
+        </form>
+      `);
+
+      bindPaymentChannelRadios(document, "rdPayChan");
+      document.querySelectorAll(".rd-m-qtime").forEach(b => {
+        b.addEventListener("click", () => {
+          document.getElementById("rdModalArrival").value = istTimeString(Number(b.dataset.mins || 45));
+        });
+      });
+
+      document.getElementById("rdQuickCheckoutForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!canPayOnline) return;
+        const submitBtn = document.getElementById("rdModalPayBtn");
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Processing...";
+        try {
+          const arrivalHhMm = document.getElementById("rdModalArrival").value;
+          const nowIst = istTimeString(0);
+          if (!arrivalHhMm || arrivalHhMm < nowIst) {
+            throw new Error("Selected arrival time has already passed today (IST). Pick an upcoming time.");
+          }
+
+          if (!getCachedSession()) {
+            const sess = await loginWithGoogle();
+            if (!sess) return;
+          }
+          if (hasNonCustomerRole(getCachedSession())) {
+            throw new Error("Owner, Kitchen Staff, and Admin accounts cannot place customer orders. Sign out or switch to a Customer account.");
+          }
+
+          const entries = Array.from(quickSelection.values());
+          for (let idx = 0; idx < entries.length; idx++) {
+            const { item, qty } = entries[idx];
+            await api.post("/cart/items", {
+              restaurantId: currentRestaurant.id,
+              menuItemId: item.id,
+              quantity: qty,
+              replaceExisting: idx === 0
+            });
+          }
+
+          const todayIsoDate = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+          const expectedArrivalTime = `${todayIsoDate}T${arrivalHhMm}:00+05:30`;
+          const paymentChannel = getSelectedPaymentChannel(document, "rdPayChan");
+
+          const isNewBackend = Boolean(pubCfg?.homeBundleEndpoint);
+          const order = await api.post("/orders", {
+            orderType: isNewBackend ? "ADVANCE_DINE_IN" : "TAKEAWAY",
+            paymentMethod: paymentMethodValue,
+            paymentChannel,
+            pickupTime: !isNewBackend ? arrivalHhMm : null,
+            advanceOrder: true,
+            expectedArrivalTime,
+            customerArrivalMessage: document.getElementById("rdModalNote").value.trim() || null,
+            source: isNewBackend ? (params.get("source") === "google_qr" ? "RESTAURANT_QR" : "ADVANCE_ORDER") : (params.get("source") === "google_qr" ? "GOOGLE" : "DIRECT"),
+            idempotencyKey: "rd_" + crypto.randomUUID()
+          });
+
+          const payInit = await api.post("/payments/create", {
+            orderId: order.id,
+            paymentMethod: paymentMethodValue,
+            paymentChannel,
+            idempotencyKey: "pay_" + order.id
+          });
+
+          closeModal();
+          await launchGatewayCheckout({
+            order,
+            payInit,
+            paymentChannel,
+            verifyFn: (verifyPayload) => api.post("/payments/verify", verifyPayload),
+            onSuccess: () => {
+              quickSelection.clear();
+              window.location.href = `order-details.html?id=${encodeURIComponent(order.id)}`;
+            },
+            onIncompleteOrFailed: () => {
+              window.location.href = `order-details.html?id=${encodeURIComponent(order.id)}#pay`;
+            }
+          });
+        } catch (err) {
+          showToast(mapAuthError ? mapAuthError(err) : err.message, "error");
+        } finally {
+          submitBtn.disabled = false;
+        }
+      });
+    }
+
+    document.getElementById("rdStickyBookBtn").addEventListener("click", () => openQuickPreOrderModal());
+
+    async function navigatePreOrderCheckout() {
+      if (quickSelection.size > 0) {
+        openQuickPreOrderModal();
+        return;
+      }
+      if (hasNonCustomerRole(getCachedSession())) {
+        showToast("Owner, Kitchen Staff, and Admin accounts cannot place customer orders. Use a separate Customer account.", "error");
+        return;
+      }
+      if (getCachedSession()) {
+        const existingCart = await api.get("/cart?orderType=DINE_IN").catch(() => null);
+        if (!existingCart?.items?.length) {
+          document.getElementById("menuContainer")?.scrollIntoView({ behavior: "smooth" });
+          showToast("Tap '+ Add' on at least one dish first, then pick your arrival time & pay!", "info");
+          return;
+        }
+      } else {
+        document.getElementById("menuContainer")?.scrollIntoView({ behavior: "smooth" });
+        showToast("Tap '+ Add' on any dish above to book in 2 taps!", "info");
+        return;
+      }
+      const t = document.getElementById("preorderArrivalTime").value;
+      const note = document.getElementById("preorderNote").value.trim();
+      if (!t) { showToast("Select your arrival time for today.", "error"); return; }
+      const nowIst = istTimeString(0);
+      if (t < nowIst) {
+        showToast("Arrival time has already passed today (IST). Pick an upcoming time.", "error");
+        return;
+      }
+      const p = new URLSearchParams({ mode: "ADVANCE_DINE_IN", arrival: t });
+      if (note) p.set("note", note);
+      window.location.href = `checkout.html?${p.toString()}`;
+    }
+
+    document.getElementById("goOnlinePreorderBtn").addEventListener("click", navigatePreOrderCheckout);
     loadRestaurant();
   </script>
 </body>

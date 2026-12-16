@@ -11,6 +11,8 @@ services:
         value: "8080"
       - key: FIREBASE_PROJECT_ID
         value: foodspot-66ebe
+      - key: FIREBASE_DATABASE_URL
+        value: https://foodspot-66ebe-default-rtdb.asia-southeast1.firebasedatabase.app
       - key: FIREBASE_SERVICE_ACCOUNT_JSON
         sync: false
       - key: FRONTEND_ORIGIN
@@ -24,8 +26,24 @@ services:
       - key: QR_HMAC_SECRET
         generateValue: true
       - key: PAYMENT_PROVIDER
-        value: DEMO
+        value: RAZORPAY
       - key: DEMO_PAYMENT_ENABLED
-        value: "true"
+        value: "false"
+      - key: PAYMENT_GATEWAY_KEY_ID
+        sync: false
+      - key: PAYMENT_GATEWAY_KEY_SECRET
+        sync: false
+      - key: PAYMENT_WEBHOOK_SECRET
+        sync: false
+      - key: WHATSAPP_BUSINESS_NUMBER
+        sync: false
+      - key: WHATSAPP_VERIFY_TOKEN
+        sync: false
+      - key: WHATSAPP_ACCESS_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
       - key: PHONE_OTP_ENABLED
         value: "false"

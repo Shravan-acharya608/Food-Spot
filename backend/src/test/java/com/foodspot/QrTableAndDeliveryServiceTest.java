@@ -2,7 +2,9 @@ package com.foodspot;
 
 import com.foodspot.config.AppProperties;
 import com.foodspot.dto.DeliveryStatusRequest;
+import com.foodspot.dto.DineInSessionRequest;
 import com.foodspot.exception.BadRequestException;
+import com.foodspot.exception.ConflictException;
 import com.foodspot.exception.ForbiddenException;
 import com.foodspot.invoice.PdfInvoiceGenerator;
 import com.foodspot.model.*;
@@ -138,5 +140,95 @@ class QrTableAndDeliveryServiceTest {
         assertEquals('P', (char) pdf[1]);
         assertEquals('D', (char) pdf[2]);
         assertEquals('F', (char) pdf[3]);
+    }
+
+    @Test
+    void commonRestaurantQrSupportsManualTableSelectionAndPreventsSessionHijacking() {
+        QrService qrService = new QrService(
+                qrRepository, restaurantRepository, tableRepository, sessionRepository,
+                permissionGuard, new QrCodeGenerator(), new AppProperties());
+
+        QrCodeRecord commonQr = new QrCodeRecord();
+        commonQr.setToken("common_tok");
+        commonQr.setType("RESTAURANT");
+        commonQr.setRestaurantId("rest_1");
+        commonQr.setActive(true);
+
+        Restaurant rest = new Restaurant();
+        rest.setId("rest_1");
+        rest.setName("Spice Spot");
+        rest.setApprovalStatus(RestaurantApprovalStatus.APPROVED);
+        rest.setActive(true);
+        rest.getOrderingOptions().setDineInAvailable(true);
+
+        RestaurantTable table4 = new RestaurantTable();
+        table4.setId("tbl_4");
+        table4.setRestaurantId("rest_1");
+        table4.setTableNumber("4");
+        table4.setStatus(TableStatus.AVAILABLE);
+        table4.setActive(true);
+
+        UserProfile p1 = new UserProfile();
+        p1.setUid("cust_1");
+        p1.setRoles(List.of(UserRole.CUSTOMER));
+        AuthenticatedUser cust1 = new AuthenticatedUser(p1, true);
+
+        UserProfile p2 = new UserProfile();
+        p2.setUid("cust_2");
+        p2.setRoles(List.of(UserRole.CUSTOMER));
+        AuthenticatedUser cust2 = new AuthenticatedUser(p2, true);
+
+        when(qrRepository.findByToken("common_tok")).thenReturn(Optional.of(commonQr));
+        when(restaurantRepository.findById("rest_1")).thenReturn(Optional.of(rest));
+        when(tableRepository.findById("rest_1", "tbl_4")).thenReturn(Optional.of(table4));
+        when(sessionRepository.findByRestaurantId("rest_1")).thenReturn(List.of());
+        when(sessionRepository.save(org.mockito.ArgumentMatchers.any())).thenAnswer(inv -> inv.getArgument(0));
+
+        DineInSessionRequest req = new DineInSessionRequest();
+        req.setQrToken("common_tok");
+        req.setTableId("tbl_4");
+
+        DineInSession created = qrService.openOrResumeDineInSession(req, cust1);
+        assertEquals("4", created.getTableNumber());
+        assertEquals("cust_1", created.getCustomerUid());
+        assertNotNull(created.getSessionSecret());
+
+        // Second customer trying to assign themselves to already-occupied Table 4 is rejected
+        when(sessionRepository.findByRestaurantId("rest_1")).thenReturn(List.of(created));
+        assertThrows(ConflictException.class, () -> qrService.openOrResumeDineInSession(req, cust2));
+
+        // Unauthorized caller cannot read another customer's table session orders
+        assertThrows(ForbiddenException.class, () -> qrService.verifySessionCaller(created, "wrong_secret", cust2));
+        assertDoesNotThrow(() -> qrService.verifySessionCaller(created, created.getSessionSecret(), null));
+    }
+
+    @Test
+    void websiteGoogleQrAndPngPosterGenerateValidOutput() {
+        AppProperties props = new AppProperties();
+        props.setFrontendPublicUrl("https://food-spot.web.app");
+        QrService qrService = new QrService(
+                qrRepository, restaurantRepository, tableRepository, sessionRepository,
+                permissionGuard, new QrCodeGenerator(), props);
+
+        Restaurant rest = new Restaurant();
+        rest.setId("rest_g1");
+        rest.setName("Street Chaat Express");
+        rest.setSlug("street-chaat-express");
+
+        UserProfile ownerProf = new UserProfile();
+        ownerProf.setUid("owner_g1");
+        ownerProf.setRoles(List.of(UserRole.RESTAURANT_OWNER));
+        AuthenticatedUser owner = new AuthenticatedUser(ownerProf, true);
+
+        when(permissionGuard.requireRestaurantAccess(owner, "rest_g1", StaffPermission.MANAGE_QR)).thenReturn(rest);
+
+        java.util.Map<String, Object> details = qrService.getWebsiteQrDetails(owner, "rest_g1");
+        assertEquals("https://food-spot.web.app/restaurant-details.html?slug=street-chaat-express&source=google_qr", details.get("websiteUrl"));
+
+        byte[] png = qrService.renderWebsiteQrPng(owner, "rest_g1");
+        byte[] pdf = qrService.renderWebsiteQrPdf(owner, "rest_g1");
+        assertTrue(png.length > 200);
+        assertEquals((byte) 0x89, png[0]);
+        assertTrue(pdf.length > 500);
     }
 }

@@ -37,6 +37,11 @@ public class SecurityConfig {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
+                .headers(headers -> headers
+                        .contentTypeOptions(Customizer.withDefaults())
+                        .frameOptions(frame -> frame.sameOrigin())
+                        .referrerPolicy(ref -> ref.policy(org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                )
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((req, res, e) -> {
@@ -57,6 +62,7 @@ public class SecurityConfig {
                         .requestMatchers("/", "/restaurant/**", "/sitemap.xml", "/robots.txt").permitAll()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/public/**",
+                                "/api/whatsapp/webhook",
                                 "/api/restaurants",
                                 "/api/restaurants/*",
                                 "/api/restaurants/slug/*",
@@ -65,8 +71,12 @@ public class SecurityConfig {
                                 "/api/reviews/restaurant/*").permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/public/dine-in/sessions",
+                                "/api/public/dine-in/sessions/*/orders",
+                                "/api/public/dine-in/sessions/*/payments/create",
+                                "/api/public/dine-in/sessions/*/payments/verify",
                                 "/api/public/dine-in/sessions/*/request-bill",
-                                "/api/payments/webhook").permitAll()
+                                "/api/payments/webhook",
+                                "/api/whatsapp/webhook").permitAll()
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(rateLimitingFilter, UsernamePasswordAuthenticationFilter.class)

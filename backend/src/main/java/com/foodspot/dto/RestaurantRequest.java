@@ -1,6 +1,7 @@
 package com.foodspot.dto;
 
 import com.foodspot.model.Restaurant;
+import com.foodspot.model.VendorType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import java.util.List;
@@ -26,6 +27,11 @@ public class RestaurantRequest {
     private Boolean temporarilyClosed;
     private Boolean vegOnly;
     private String priceTier;
+    private VendorType vendorType;
+    private Integer kitchenConcurrentCapacity;
+    private Integer kitchenBusyExtraMinutes;
+    private String whatsappPhone;
+    private String merchantUpiId;
 
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
@@ -59,4 +65,14 @@ public class RestaurantRequest {
     public void setVegOnly(Boolean vegOnly) { this.vegOnly = vegOnly; }
     public String getPriceTier() { return priceTier; }
     public void setPriceTier(String priceTier) { this.priceTier = priceTier; }
+    public VendorType getVendorType() { return vendorType; }
+    public void setVendorType(VendorType vendorType) { this.vendorType = vendorType; }
+    public Integer getKitchenConcurrentCapacity() { return kitchenConcurrentCapacity; }
+    public void setKitchenConcurrentCapacity(Integer kitchenConcurrentCapacity) { this.kitchenConcurrentCapacity = kitchenConcurrentCapacity; }
+    public Integer getKitchenBusyExtraMinutes() { return kitchenBusyExtraMinutes; }
+    public void setKitchenBusyExtraMinutes(Integer kitchenBusyExtraMinutes) { this.kitchenBusyExtraMinutes = kitchenBusyExtraMinutes; }
+    public String getWhatsappPhone() { return whatsappPhone; }
+    public void setWhatsappPhone(String whatsappPhone) { this.whatsappPhone = whatsappPhone; }
+    public String getMerchantUpiId() { return merchantUpiId; }
+    public void setMerchantUpiId(String merchantUpiId) { this.merchantUpiId = merchantUpiId; }
 }

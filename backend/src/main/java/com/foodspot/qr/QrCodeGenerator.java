@@ -58,7 +58,7 @@ public class QrCodeGenerator {
             title.setAlignment(Element.ALIGN_CENTER);
             doc.add(title);
 
-            Paragraph sub = new Paragraph(label + "\nScan to view menu & order online", subFont);
+            Paragraph sub = new Paragraph(label + "\nScan with your phone camera to view the menu, select your table, and order", subFont);
             sub.setAlignment(Element.ALIGN_CENTER);
             sub.setSpacingAfter(18f);
             doc.add(sub);

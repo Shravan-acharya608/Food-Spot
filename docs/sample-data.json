@@ -5,13 +5,16 @@
     { "id": "pcat_italian", "name": "Italian", "displayOrder": 3, "active": true },
     { "id": "pcat_chinese", "name": "Chinese", "displayOrder": 4, "active": true },
     { "id": "pcat_biryani", "name": "Biryani", "displayOrder": 5, "active": true },
-    { "id": "pcat_burgers", "name": "Burgers", "displayOrder": 6, "active": true }
+    { "id": "pcat_street", "name": "Street Food & Chaat", "displayOrder": 6, "active": true }
   ],
   "sampleRestaurants": [
     {
       "id": "rest_sample_spice_garden",
       "name": "Spice Garden Kitchen",
       "slug": "spice-garden-kitchen",
+      "vendorType": "RESTAURANT",
+      "kitchenConcurrentCapacity": 3,
+      "kitchenBusyExtraMinutes": 0,
       "description": "Authentic North Indian tandoor specialties, slow-cooked biryanis, and fresh breads.",
       "cuisineTypes": ["North Indian", "Biryani"],
       "priceTier": "$$",
@@ -48,19 +51,30 @@
           "allergenInformation": "Dairy"
         },
         {
-          "id": "item_dum_biryani",
+          "id": "item_chicken_biryani",
           "categoryId": "cat_mains",
-          "name": "Hyderabadi Veg Dum Biryani",
-          "price": 290.0,
-          "foodType": "VEG",
-          "preparationTimeMinutes": 25,
+          "name": "Chicken Biryani",
+          "price": 320.0,
+          "foodType": "NON_VEG",
+          "preparationTimeMinutes": 30,
           "availability": "AVAILABLE",
           "spiceLevels": ["Medium", "Spicy"]
+        },
+        {
+          "id": "item_fried_rice",
+          "categoryId": "cat_mains",
+          "name": "Fried Rice",
+          "price": 210.0,
+          "foodType": "VEG",
+          "preparationTimeMinutes": 15,
+          "availability": "AVAILABLE"
         }
       ],
       "tables": [
-        { "id": "tbl_01", "tableNumber": "T01", "capacity": 4, "section": "Main Hall", "status": "AVAILABLE", "active": true },
-        { "id": "tbl_02", "tableNumber": "T02", "capacity": 2, "section": "Window", "status": "AVAILABLE", "active": true }
+        { "id": "tbl_01", "tableNumber": "1", "capacity": 4, "section": "Main Hall", "status": "AVAILABLE", "active": true },
+        { "id": "tbl_02", "tableNumber": "2", "capacity": 2, "section": "Window", "status": "AVAILABLE", "active": true },
+        { "id": "tbl_03", "tableNumber": "3", "capacity": 6, "section": "Family", "status": "AVAILABLE", "active": true },
+        { "id": "tbl_04", "tableNumber": "4", "capacity": 4, "section": "Main Hall", "status": "AVAILABLE", "active": true }
       ],
       "coupons": [
         {
@@ -76,6 +90,63 @@
           "active": true
         }
       ]
+    },
+    {
+      "id": "rest_sample_dosa_corner",
+      "name": "South Tiffin & Street Café",
+      "slug": "south-tiffin-street-cafe",
+      "vendorType": "STREET_FOOD_VENDOR",
+      "kitchenConcurrentCapacity": 2,
+      "kitchenBusyExtraMinutes": 0,
+      "description": "Crisp dosas, filter coffee, and fresh street-side snacks made to order.",
+      "cuisineTypes": ["South Indian", "Street Food & Chaat"],
+      "priceTier": "$",
+      "vegOnly": true,
+      "approvalStatus": "APPROVED",
+      "active": true,
+      "address": {
+        "fullAddress": "18 Church Street",
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "postalCode": "560001"
+      },
+      "deliverySettings": {
+        "deliveryRadiusKm": 5.0,
+        "minimumOrder": 80.0,
+        "deliveryFee": 25.0,
+        "packagingFee": 10.0,
+        "estimatedPreparationMinutes": 12
+      },
+      "menuCategories": [
+        { "id": "cat_tiffin", "name": "Dosas & Tiffin", "displayOrder": 1, "active": true }
+      ],
+      "menuItems": [
+        {
+          "id": "item_masala_dosa",
+          "categoryId": "cat_tiffin",
+          "name": "Masala Dosa",
+          "price": 85.0,
+          "foodType": "VEG",
+          "preparationTimeMinutes": 10,
+          "availability": "AVAILABLE",
+          "allergenInformation": "None"
+        },
+        {
+          "id": "item_filter_coffee",
+          "categoryId": "cat_tiffin",
+          "name": "Madras Filter Coffee",
+          "price": 45.0,
+          "foodType": "VEG",
+          "preparationTimeMinutes": 5,
+          "availability": "AVAILABLE",
+          "allergenInformation": "Dairy"
+        }
+      ],
+      "tables": [
+        { "id": "tbl_s1", "tableNumber": "1", "capacity": 4, "section": "Counter", "status": "AVAILABLE", "active": true },
+        { "id": "tbl_s2", "tableNumber": "2", "capacity": 4, "section": "Patio", "status": "AVAILABLE", "active": true }
+      ],
+      "coupons": []
     }
   ]
 }

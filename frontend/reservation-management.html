@@ -13,7 +13,7 @@
     <aside id="ownerSidebar"></aside>
     <main class="dashboard-main">
       <div class="flex-between mb-2">
-        <h1 style="margin:0;">Table Reservations</h1>
+        <h1 style="margin:0;">Table Reservations &amp; Guest Check-In</h1>
         <select id="restSelector" class="form-control" style="max-width:260px;"></select>
       </div>
       <div id="reservationsBox"></div>
@@ -24,7 +24,7 @@
     import { initSessionObserver } from "./js/auth.js";
     import { api } from "./js/api.js";
     import { loadManagedRestaurants } from "./js/owner-context.js";
-    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, renderLoading, renderEmpty, showToast } from "./js/ui.js";
+    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, openModal, closeModal, renderLoading, renderEmpty, showToast } from "./js/ui.js";
 
     renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "reservation-management.html");
     let activeRest = null;
@@ -34,8 +34,16 @@
       const box = document.getElementById("reservationsBox");
       if (!restaurant) { renderEmpty(box, "No restaurant selected"); return; }
       renderLoading(box, "Loading reservations...");
-      const list = await api.get(`/restaurant/reservations?restaurantId=${encodeURIComponent(restaurant.id)}`);
+      const [list, tables, orders] = await Promise.all([
+        api.get(`/restaurant/reservations?restaurantId=${encodeURIComponent(restaurant.id)}`),
+        api.get(`/owner/restaurants/${restaurant.id}/tables`).catch(() => []),
+        api.get(`/restaurant/orders?restaurantId=${encodeURIComponent(restaurant.id)}`).catch(() => [])
+      ]);
       if (!list.length) { renderEmpty(box, "No reservation requests yet"); return; }
+
+      const unseatedAdvance = (orders || []).filter(o =>
+        !["COMPLETED", "CANCELLED", "REJECTED", "DELIVERED"].includes(o.status) && !o.arrivalConfirmed
+      );
 
       box.innerHTML = `<div class="table-wrap"><table class="data-table">
         <thead><tr><th>Code</th><th>Guest</th><th>Date &amp; Time</th><th>Table / Party</th><th>Status</th><th>Actions</th></tr></thead>
@@ -50,7 +58,7 @@
               ${r.status === "PENDING" ? `
                 <button class="btn btn-sm btn-accent res-act" data-id="${escapeHtml(r.id)}" data-st="CONFIRMED">Confirm</button>
                 <button class="btn btn-sm btn-danger res-act" data-id="${escapeHtml(r.id)}" data-st="REJECTED">Reject</button>` : ""}
-              ${r.status === "CONFIRMED" ? `<button class="btn btn-sm btn-primary res-act" data-id="${escapeHtml(r.id)}" data-st="CHECKED_IN">Check In</button>` : ""}
+              ${r.status === "CONFIRMED" ? `<button class="btn btn-sm btn-primary checkin-btn" data-id="${escapeHtml(r.id)}">Check In / Link Order</button>` : ""}
               ${r.status === "CHECKED_IN" ? `<button class="btn btn-sm btn-accent res-act" data-id="${escapeHtml(r.id)}" data-st="COMPLETED">Complete</button>` : ""}
               ${r.status === "CONFIRMED" ? `<button class="btn btn-sm btn-outline res-act" data-id="${escapeHtml(r.id)}" data-st="NO_SHOW">No Show</button>` : ""}
             </td>
@@ -64,6 +72,45 @@
           await api.patch(`/reservations/${btn.dataset.id}/status`, { status, rejectionReason });
           showToast(`Reservation ${status}`, "success");
           loadReservations(activeRest);
+        });
+      });
+
+      box.querySelectorAll(".checkin-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const r = list.find(x => x.id === btn.dataset.id);
+          if (!r) return;
+          openModal(`Check In ${r.customerName} (${r.reservationCode})`, `
+            <form id="checkInForm">
+              <div class="form-group">
+                <label>Assign Table</label>
+                <select id="ciTable" class="form-control">
+                  ${tables.map(t => `<option value="${escapeHtml(t.id)}" ${t.id === r.tableId ? "selected" : ""}>Table ${escapeHtml(t.tableNumber)} (${t.capacity} seats, ${escapeHtml(t.status)})</option>`).join("")}
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Link Advance / Pre-Order (Optional)</label>
+                <select id="ciOrder" class="form-control">
+                  <option value="">No advance order to link</option>
+                  ${unseatedAdvance.map(o => `<option value="${escapeHtml(o.id)}" ${o.linkedReservationId === r.id ? "selected" : ""}>${escapeHtml(o.orderNumber)} — ${escapeHtml(o.customerName)} (${(o.itemsSnapshot || []).map(i => `${i.quantity}× ${i.itemName}`).join(", ")})</option>`).join("")}
+                </select>
+              </div>
+              <button type="submit" class="btn btn-primary" style="width:100%;">Confirm Arrival &amp; Check In</button>
+            </form>
+          `);
+          document.getElementById("checkInForm").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            try {
+              await api.post(`/reservations/${r.id}/check-in`, {
+                tableId: document.getElementById("ciTable").value,
+                orderId: document.getElementById("ciOrder").value || null
+              });
+              closeModal();
+              showToast("Guest checked in!", "success");
+              loadReservations(activeRest);
+            } catch (err) {
+              showToast(err.message, "error");
+            }
+          });
         });
       });
     }

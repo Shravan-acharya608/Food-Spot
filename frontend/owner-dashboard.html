@@ -3,7 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Owner &amp; Manager Dashboard — FoodSpot</title>
+  <title>Owner &amp; Kitchen Control Dashboard — FoodSpot</title>
+  <link rel="preconnect" href="https://foodspot-backend-gt62.onrender.com" crossorigin>
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/styles.css">
   <link rel="stylesheet" href="css/dashboard.css">
 </head>
@@ -14,16 +16,24 @@
     <main class="dashboard-main">
       <div class="flex-between mb-2">
         <div>
-          <h1 style="margin:0;">Restaurant Operations Overview</h1>
-          <p class="small muted" style="margin:0.2rem 0 0;">Live metrics computed directly from Cloud Firestore records.</p>
+          <h1 style="margin:0;">Restaurant Owner &amp; Live Kitchen Hub</h1>
+          <p class="small muted" style="margin:0.2rem 0 0;">Complete owner management plus live Kitchen Display, consolidated prep schedules, and voice assistant on one screen.</p>
         </div>
         <div class="flex-row">
           <select id="restSelector" class="form-control" style="max-width:280px;" aria-label="Select Restaurant"></select>
-          <a href="restaurant-registration.html" class="btn btn-sm btn-primary">+ Register Restaurant</a>
+          <a href="restaurant-registration.html" class="btn btn-sm btn-primary">+ Register Venue</a>
         </div>
       </div>
 
       <div id="ownerContent"></div>
+
+      <section id="embeddedKitchenSection" class="mt-2" style="display:none;">
+        <div class="flex-between mb-1">
+          <h2 style="margin:0;">🍳 Embedded Kitchen Staff Monitor &amp; Voice Assistant</h2>
+          <a href="kitchen-dashboard.html" class="btn btn-sm btn-outline">Open Full-Screen Kitchen Display ↗</a>
+        </div>
+        <div id="embeddedKitchenMount"></div>
+      </section>
     </main>
   </div>
   <footer id="appFooter"></footer>
@@ -32,80 +42,128 @@
     import { api } from "./js/api.js";
     import { loadManagedRestaurants } from "./js/owner-context.js";
     import { renderBarChart } from "./js/charts.js";
+    import { KitchenVoiceAssistant } from "./js/kitchen-voice.js";
+    import { mountKitchenBoard } from "./js/kitchen-board.js";
     import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, formatCurrency, renderLoading, renderEmpty, renderError } from "./js/ui.js";
 
     renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "owner-dashboard.html");
+    renderLoading(document.getElementById("ownerContent"), "Loading your restaurant dashboard and live kitchen monitor...");
 
-    async function renderDashboard(restaurant) {
+    const voice = new KitchenVoiceAssistant();
+    let activeRest = null;
+    let kitchenPollTimer = null;
+    const kitchenBoard = mountKitchenBoard({
+      containerEl: document.getElementById("embeddedKitchenMount"),
+      voice,
+      isOwnerView: true,
+      getRestaurant: () => activeRest
+    });
+
+    async function renderDashboard(restaurant, loadErr = null) {
+      activeRest = restaurant;
       const box = document.getElementById("ownerContent");
-      if (!restaurant) {
-        renderEmpty(box, "No restaurants registered yet", "Register your restaurant to submit it for admin approval.", `<a href="restaurant-registration.html" class="btn btn-primary mt-1">Register Restaurant</a>`);
+      const kitchenSec = document.getElementById("embeddedKitchenSection");
+      if (kitchenPollTimer) {
+        clearInterval(kitchenPollTimer);
+        kitchenPollTimer = null;
+      }
+
+      if (loadErr) {
+        kitchenSec.style.display = "none";
+        renderError(box, loadErr.message || "Unable to load restaurants", () => loadManagedRestaurants("restSelector", renderDashboard));
         return;
       }
-      renderLoading(box, `Loading analytics for ${restaurant.name}...`);
+      if (!restaurant) {
+        kitchenSec.style.display = "none";
+        renderEmpty(box, "No restaurants registered yet", "Register your restaurant or street-food stall to submit it for admin approval.", `<a href="restaurant-registration.html" class="btn btn-primary mt-1">Register Venue</a>`);
+        return;
+      }
+      renderLoading(box, `Loading operations overview for ${restaurant.name}...`);
+      kitchenSec.style.display = "block";
       try {
-        const [analytics, orders, reservations] = await Promise.all([
+        const [analytics, orders] = await Promise.all([
           api.get(`/restaurant/analytics?restaurantId=${encodeURIComponent(restaurant.id)}`),
           api.get(`/restaurant/orders?restaurantId=${encodeURIComponent(restaurant.id)}`).catch(() => []),
-          api.get(`/restaurant/reservations?restaurantId=${encodeURIComponent(restaurant.id)}`).catch(() => [])
+          kitchenBoard.refresh(restaurant, false)
         ]);
 
+        const statusNotice = restaurant.approvalStatus !== "APPROVED"
+          ? `<div class="notice-banner"><strong>Application Status: ${escapeHtml(restaurant.approvalStatus)}</strong>${restaurant.rejectionReason ? ` — Reason: ${escapeHtml(restaurant.rejectionReason)}` : " — Waiting for App Admin review before public visibility."}</div>`
+          : (!restaurant.active ? `<div class="notice-banner"><strong>Temporarily Deactivated:</strong> Your restaurant is currently hidden from customers by admin/settings.</div>` : "");
+
         box.innerHTML = `
-          ${restaurant.approvalStatus !== "APPROVED" ? `<div class="notice-banner"><strong>Status: ${escapeHtml(restaurant.approvalStatus)}</strong> — Public customers cannot discover this restaurant until a platform administrator approves it.</div>` : ""}
+          ${statusNotice}
+          <div class="card mb-2 flex-between">
+            <div>
+              <strong>Quick Vendor Tools:</strong>
+              <span class="small muted">Manage menu media &amp; cooking times, tables, and your 2 QR codes (Public Restaurant QR &amp; Common Table QR).</span>
+            </div>
+            <div class="flex-row">
+              <a href="qr-management.html" class="btn btn-sm btn-primary">Public &amp; Common Table QR</a>
+              <a href="menu-management.html" class="btn btn-sm btn-secondary">Menu Photos &amp; Videos</a>
+              <a href="table-management.html" class="btn btn-sm btn-outline">Manage Tables</a>
+              <a href="order-management.html" class="btn btn-sm btn-outline">Paid Orders</a>
+            </div>
+          </div>
           <div class="kpi-grid">
-            <div class="kpi-card"><div class="kpi-label">Today's Orders</div><div class="kpi-value">${analytics.todayOrders}</div></div>
-            <div class="kpi-card"><div class="kpi-label">Pending Orders</div><div class="kpi-value">${analytics.pendingOrders}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Today's Paid Orders</div><div class="kpi-value">${analytics.todayOrders}</div></div>
+            <div class="kpi-card"><div class="kpi-label">In-Progress Orders</div><div class="kpi-value">${analytics.pendingOrders}</div></div>
             <div class="kpi-card"><div class="kpi-label">Completed Orders</div><div class="kpi-value">${analytics.completedOrders}</div></div>
-            <div class="kpi-card"><div class="kpi-label">Cancelled Orders</div><div class="kpi-value">${analytics.cancelledOrders}</div></div>
             <div class="kpi-card"><div class="kpi-label">Today's Revenue</div><div class="kpi-value">${formatCurrency(analytics.todayRevenue)}</div></div>
             <div class="kpi-card"><div class="kpi-label">Weekly Revenue</div><div class="kpi-value">${formatCurrency(analytics.weeklyRevenue)}</div></div>
             <div class="kpi-card"><div class="kpi-label">Monthly Revenue</div><div class="kpi-value">${formatCurrency(analytics.monthlyRevenue)}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Total Verified Sales</div><div class="kpi-value">${formatCurrency(analytics.totalRevenue)}</div></div>
             <div class="kpi-card"><div class="kpi-label">Low-Stock Items</div><div class="kpi-value">${analytics.lowStockCount}</div></div>
           </div>
 
           <div class="grid grid-2">
             <section class="card">
-              <h3 style="margin-top:0;">Daily Revenue Trend</h3>
+              <h3 style="margin-top:0;">Daily Verified Revenue Trend</h3>
               <div id="revChart"></div>
             </section>
             <section class="card">
-              <h3 style="margin-top:0;">Popular Food Items</h3>
+              <h3 style="margin-top:0;">Popular Dishes</h3>
               <div id="popChart"></div>
             </section>
           </div>
 
           <div class="grid grid-2 mt-2">
             <section class="card">
-              <div class="flex-between mb-2"><h3 style="margin:0;">Recent Orders</h3><a href="order-management.html" class="small">Manage →</a></div>
+              <div class="flex-between mb-2"><h3 style="margin:0;">Recent Confirmed Paid Orders</h3><a href="order-management.html" class="small">Manage →</a></div>
               ${orders.length ? orders.slice(0, 6).map(o => `
                 <div class="flex-between small" style="padding:0.45rem 0;border-bottom:1px solid var(--border);">
-                  <span><strong>${escapeHtml(o.orderNumber)}</strong> • ${escapeHtml(o.orderType)}</span>
+                  <span><strong>${escapeHtml(o.orderNumber)}</strong> • ${escapeHtml(o.orderType.replaceAll("_", " "))}${o.tableReference ? ` • T${escapeHtml(o.tableReference)}` : ""}</span>
                   <span class="badge badge-amber">${escapeHtml(o.status)}</span>
                   <strong>${formatCurrency(o.total)}</strong>
-                </div>`).join("") : `<p class="small muted">No orders received yet.</p>`}
+                </div>`).join("") : `<p class="small muted">No confirmed paid orders yet.</p>`}
             </section>
             <section class="card">
-              <div class="flex-between mb-2"><h3 style="margin:0;">Recent Reservations &amp; Low Stock</h3><a href="reservation-management.html" class="small">Manage →</a></div>
-              <p class="small muted">Total reservations: <strong>${reservations.length}</strong></p>
+              <div class="flex-between mb-2"><h3 style="margin:0;">En-Route Paid Orders &amp; Stock</h3><a href="inventory-management.html" class="small">Inventory →</a></div>
+              <p class="small muted">Paid en-route bookings awaiting table scan: <strong>${orders.filter(o => o.advanceOrder && !o.arrivalConfirmed && !["COMPLETED", "CANCELLED", "REJECTED", "DELIVERED"].includes(o.status)).length}</strong></p>
               ${(analytics.lowStockIngredients || []).length ? analytics.lowStockIngredients.map(i => `
                 <div class="flex-between small" style="padding:0.35rem 0;border-bottom:1px solid var(--border);">
                   <span>${escapeHtml(i.name)}</span>
                   <span class="badge badge-red">${i.currentStock} / min ${i.minimumStock} ${escapeHtml(i.unit)}</span>
-                </div>`).join("") : `<p class="small muted">No low-stock alerts.</p>`}
+                </div>`).join("") : `<p class="small muted">All active ingredients stocked.</p>`}
             </section>
           </div>
         `;
 
         renderBarChart("revChart", Object.entries(analytics.dailyRevenueSeries || {}), { currency: true });
         renderBarChart("popChart", (analytics.popularItems || []).map(p => [p.name, p.quantity]));
+
+        kitchenPollTimer = setInterval(() => {
+          if (!document.hidden) kitchenBoard.refresh(restaurant, true);
+        }, 8000);
       } catch (err) {
+        kitchenSec.style.display = "none";
         renderError(box, err.message, () => renderDashboard(restaurant));
       }
     }
 
     initSessionObserver("dashboard", {
       requireAuth: true,
-      allowedRoles: ["RESTAURANT_OWNER", "RESTAURANT_MANAGER", "KITCHEN_STAFF"],
+      allowedRoles: ["RESTAURANT_OWNER", "RESTAURANT_MANAGER"],
       onReady: (s) => { if (s) loadManagedRestaurants("restSelector", renderDashboard); }
     });
   </script>

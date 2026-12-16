@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sign In — FoodSpot</title>
+  <link rel="preconnect" href="https://foodspot-backend-gt62.onrender.com" crossorigin>
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -11,78 +13,129 @@
 
   <main class="container section" style="max-width:460px;">
     <div class="card">
-      <h1 style="margin-top:0;">Sign in to FoodSpot</h1>
-      <p class="muted small">Access your orders, reservations, restaurant dashboard, kitchen display, or delivery console.</p>
+      <div class="flex-between" style="align-items:flex-start;">
+        <div>
+          <h1 id="loginHeading" style="margin:0;">Quick Customer Sign In</h1>
+          <p id="loginSubtitle" class="muted small" style="margin:0.25rem 0 0;">Just one tap with Google to explore menus, reserve tables &amp; order.</p>
+        </div>
+      </div>
 
-      <button id="googleLoginBtn" type="button" class="btn btn-google mb-2">
-        <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
-        <span>Continue with Google</span>
+      <button id="googleLoginBtn" type="button" class="btn btn-google mt-2 mb-2" style="padding:0.85rem 1rem;font-size:1rem;">
+        <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+        <span>Continue with Google — Enter Website</span>
       </button>
 
-      <div class="small muted" style="text-align:center;margin:0.85rem 0;">— or sign in with email —</div>
+      <details id="emailLoginDetails">
+        <summary class="small muted" style="text-align:center;cursor:pointer;padding:0.4rem 0;">Or sign in / sign up with Email &amp; Password ▾</summary>
+        <form id="loginForm" class="mt-2">
+          <div class="form-group">
+            <label for="loginEmail">Email Address</label>
+            <input id="loginEmail" class="form-control" type="email" autocomplete="email" required>
+          </div>
+          <div class="form-group">
+            <label for="loginPassword">Password</label>
+            <input id="loginPassword" class="form-control" type="password" autocomplete="current-password" required>
+          </div>
+          <div class="flex-between mb-2">
+            <a href="forgot-password.html" class="small">Forgot password?</a>
+            <a href="register.html" class="small">Create email account</a>
+          </div>
+          <button id="loginSubmitBtn" type="submit" class="btn btn-primary" style="width:100%;">Sign In with Email</button>
+        </form>
+      </details>
 
-      <form id="loginForm">
-        <div class="form-group">
-          <label for="loginEmail">Email Address</label>
-          <input id="loginEmail" class="form-control" type="email" autocomplete="email" required>
-        </div>
-        <div class="form-group">
-          <label for="loginPassword">Password</label>
-          <input id="loginPassword" class="form-control" type="password" autocomplete="current-password" required>
-        </div>
-        <div class="flex-between mb-2">
-          <a href="forgot-password.html" class="small">Forgot password?</a>
-          <a href="register.html" class="small">Create account</a>
-        </div>
-        <button id="loginSubmitBtn" type="submit" class="btn btn-primary" style="width:100%;">Sign In</button>
-      </form>
+      <div class="small muted mt-2" style="border-top:1px solid var(--border);padding-top:0.65rem;display:flex;justify-content:space-between;flex-wrap:wrap;gap:0.4rem;">
+        <span>Restaurant / Kitchen / Admin?</span>
+        <span>
+          <a href="login.html?portal=restaurant">Owner</a> ·
+          <a href="login.html?portal=kitchen">Kitchen Staff</a> ·
+          <a href="login.html?portal=admin">Admin</a>
+        </span>
+      </div>
     </div>
   </main>
 
   <footer id="appFooter"></footer>
 
   <script type="module">
-    import { initSessionObserver, loginWithEmail, loginWithGoogle, mapAuthError } from "./js/auth.js";
-    import { api } from "./js/api.js";
-    import { openModal, closeModal, resolveDashboardLink, showToast } from "./js/ui.js";
+    import { initSessionObserver, loginWithEmail, loginWithGoogle, mapAuthError, signOutCurrentUserOnly } from "./js/auth.js";
+    import { resolveDashboardLink, showToast } from "./js/ui.js";
 
-    const nextParam = new URLSearchParams(window.location.search).get("next");
-    initSessionObserver("login");
+    const params = new URLSearchParams(window.location.search);
+    const nextParam = params.get("next");
+    const portal = params.get("portal");
 
-    function handlePostLogin(session) {
-      if (!session) return;
-      if (session.requiresProfileCompletion) {
-        openModal("Complete Your Mobile Number", `
-          <form id="completeMobileForm">
-            <p class="small muted">Please add a mobile number for order updates and delivery coordination. (Phone OTP verification is disabled by default on the Spark prototype.)</p>
-            <div class="form-group">
-              <label for="compPhone">Mobile Number</label>
-              <input id="compPhone" class="form-control" type="tel" pattern="^[+]?[0-9\\s-]{7,18}$" placeholder="+91 98765 43210" required>
-            </div>
-            <button type="submit" class="btn btn-primary" style="width:100%;">Save &amp; Continue</button>
-          </form>
-        `);
-        document.getElementById("completeMobileForm").addEventListener("submit", async (e) => {
-          e.preventDefault();
-          try {
-            await api.put("/me/profile", { phone: document.getElementById("compPhone").value.trim() });
-            closeModal();
-            redirectAfterLogin(session);
-          } catch (err) {
-            showToast(err.message, "error");
-          }
-        });
-        return;
-      }
-      redirectAfterLogin(session);
+    const PORTAL_COPY = {
+      restaurant: ["Restaurant Owner Sign In", "Manage dishes (photos & videos), QR codes, kitchen display, and bills."],
+      kitchen: ["Kitchen Staff Sign In", "View live order tickets, calculated ready times & voice announcements."],
+      admin: ["App Admin Sign In", "Sign in with your verified FoodSpot administrator account."]
+    };
+    if (portal && PORTAL_COPY[portal]) {
+      document.getElementById("loginHeading").textContent = PORTAL_COPY[portal][0];
+      document.getElementById("loginSubtitle").textContent = PORTAL_COPY[portal][1];
+      document.getElementById("emailLoginDetails").open = true;
     }
 
-    function redirectAfterLogin(session) {
-      if (nextParam && nextParam.startsWith("/")) {
-        window.location.href = nextParam;
+    initSessionObserver("login");
+
+    async function handlePostLogin(session) {
+      if (!session) return;
+      const roles = session.profile?.roles || [];
+      const portalMode = new URLSearchParams(window.location.search).get("portal") || "";
+      const isNonCustomer = roles.some(r => ["PLATFORM_ADMIN", "RESTAURANT_OWNER", "RESTAURANT_MANAGER", "KITCHEN_STAFF", "DELIVERY_PARTNER"].includes(r));
+
+      if (portalMode === "admin") {
+        if (!roles.includes("PLATFORM_ADMIN")) {
+          await signOutCurrentUserOnly();
+          showToast("Access denied: this account does not have Platform Admin access.", "error");
+          return;
+        }
+        window.location.href = "admin-dashboard.html";
         return;
       }
-      window.location.href = resolveDashboardLink(session.profile?.roles || []);
+
+      if (portalMode === "kitchen") {
+        if (!roles.some(r => ["KITCHEN_STAFF", "RESTAURANT_OWNER", "RESTAURANT_MANAGER"].includes(r))) {
+          await signOutCurrentUserOnly();
+          showToast("This account is not assigned to Kitchen Staff. Use a dedicated (non-Customer) staff email.", "error");
+          return;
+        }
+        window.location.href = "kitchen-dashboard.html";
+        return;
+      }
+
+      if (portalMode === "restaurant") {
+        if (roles.includes("KITCHEN_STAFF") || roles.includes("PLATFORM_ADMIN") || roles.includes("DELIVERY_PARTNER")) {
+          showToast("This account belongs to Kitchen Staff / Admin, not Restaurant Owner. Opening your portal.", "info");
+          window.location.href = resolveDashboardLink(roles);
+          return;
+        }
+        if (!roles.includes("RESTAURANT_OWNER") && !roles.includes("RESTAURANT_MANAGER")) {
+          if (session.hasCustomerOrders) {
+            await signOutCurrentUserOnly();
+            showToast("This email is an active Customer account. One account cannot be both Customer and Owner — create/sign in with a dedicated email for your restaurant.", "error");
+            return;
+          }
+          window.location.href = "restaurant-registration.html";
+          return;
+        }
+      }
+
+      if (!portalMode && isNonCustomer) {
+        showToast("This account is a Restaurant / Staff / Admin account (separate from Customer accounts). Opening your portal...", "info");
+        window.location.href = resolveDashboardLink(roles);
+        return;
+      }
+
+      const safeNext = nextParam && ((nextParam.startsWith("/") && !nextParam.startsWith("//")) || /^[a-z0-9_-]+\.html(\?.*)?$/i.test(nextParam));
+      if (safeNext) {
+        const customerOnlyNext = /^(cart|checkout|orders|customer-dashboard|favourites|reservations|addresses)\.html/i.test(nextParam);
+        if (!(isNonCustomer && customerOnlyNext)) {
+          window.location.href = nextParam;
+          return;
+        }
+      }
+      window.location.href = isNonCustomer ? resolveDashboardLink(roles) : "index.html";
     }
 
     document.getElementById("loginForm").addEventListener("submit", async (e) => {

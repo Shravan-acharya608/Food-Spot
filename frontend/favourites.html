@@ -62,7 +62,7 @@
       });
     }
 
-    initSessionObserver("dashboard", { requireAuth: true, onReady: (s) => { if (s) load(); } });
+    initSessionObserver("dashboard", { requireAuth: true, allowedRoles: ["CUSTOMER"], onReady: (s) => { if (s) load(); } });
   </script>
 </body>
 </html>

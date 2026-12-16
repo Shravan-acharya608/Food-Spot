@@ -5,12 +5,15 @@ import com.foodspot.dto.CartItemAddRequest;
 import com.foodspot.dto.CartItemUpdateRequest;
 import com.foodspot.exception.BadRequestException;
 import com.foodspot.exception.ConflictException;
+import com.foodspot.exception.ForbiddenException;
 import com.foodspot.exception.ResourceNotFoundException;
 import com.foodspot.model.*;
 import com.foodspot.repository.CartRepository;
 import com.foodspot.repository.MenuRepository;
+import com.foodspot.repository.UserRepository;
 import com.foodspot.utility.IdGenerator;
 import com.foodspot.utility.MoneyUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
@@ -22,6 +25,7 @@ public class CartService {
     private final MenuRepository menuRepository;
     private final RestaurantService restaurantService;
     private final AppProperties properties;
+    private UserRepository userRepository;
 
     public CartService(
             CartRepository cartRepository,
@@ -32,6 +36,23 @@ public class CartService {
         this.menuRepository = menuRepository;
         this.restaurantService = restaurantService;
         this.properties = properties;
+    }
+
+    @Autowired(required = false)
+    public void setUserRepository(UserRepository userRepository) {
+        this.userRepository = userRepository;
+    }
+
+    private void ensurePureCustomerIfLoaded(String uid) {
+        if (userRepository == null) return;
+        userRepository.findByUid(uid).ifPresent(profile -> {
+            boolean hasNonCustomer = profile.getRoles() != null
+                    && profile.getRoles().stream().anyMatch(r -> r != UserRole.CUSTOMER);
+            if (hasNonCustomer) {
+                throw new ForbiddenException(
+                        "Owner, Kitchen Staff, and Admin accounts cannot add items to a customer cart. Use a separate Customer account or guest Table QR checkout.");
+            }
+        });
     }
 
     public Map<String, Object> getCartSummary(String uid, OrderType orderType) {
@@ -65,8 +86,11 @@ public class CartService {
 
         Restaurant restaurant = restaurantService.getPublicById(cart.getRestaurantId());
         OrderType type = orderType != null ? orderType : OrderType.DELIVERY;
-        double deliveryFee = type == OrderType.DELIVERY ? restaurant.getDeliverySettings().getDeliveryFee() : 0.0;
-        double packagingFee = type == OrderType.DINE_IN ? 0.0 : restaurant.getDeliverySettings().getPackagingFee();
+        Restaurant.DeliverySettings ds = restaurant.getDeliverySettings() != null
+                ? restaurant.getDeliverySettings()
+                : new Restaurant.DeliverySettings();
+        double deliveryFee = type == OrderType.DELIVERY ? ds.getDeliveryFee() : 0.0;
+        double packagingFee = (type == OrderType.DINE_IN || type == OrderType.ADVANCE_DINE_IN) ? 0.0 : ds.getPackagingFee();
         double tax = MoneyUtils.round(subtotal * (properties.getTaxRatePercent() / 100.0));
         double total = MoneyUtils.round(subtotal + tax + deliveryFee + packagingFee);
 
@@ -83,6 +107,7 @@ public class CartService {
     }
 
     public Map<String, Object> addItem(String uid, CartItemAddRequest req) {
+        ensurePureCustomerIfLoaded(uid);
         Restaurant restaurant = restaurantService.getPublicById(req.getRestaurantId());
         if (!restaurantService.isAcceptingOrdersNow(restaurant)) {
             throw new BadRequestException("RESTAURANT_CLOSED", "This restaurant is not accepting orders right now");

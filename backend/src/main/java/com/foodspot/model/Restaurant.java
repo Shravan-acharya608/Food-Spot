@@ -31,6 +31,12 @@ public class Restaurant {
     private int reviewCount = 0;
     private int popularityScore = 0;
     private boolean featured = false;
+    private VendorType vendorType = VendorType.RESTAURANT;
+    private int kitchenConcurrentCapacity = 3;
+    private int kitchenBusyExtraMinutes = 0;
+    private String whatsappPhone;
+    private String merchantUpiId;
+    private String timezone = "Asia/Kolkata";
     private boolean googleBusinessSetupCompleted = false;
     private long googleBusinessSetupCompletedAt;
     private long createdAt;
@@ -171,6 +177,18 @@ public class Restaurant {
     public void setPopularityScore(int popularityScore) { this.popularityScore = popularityScore; }
     public boolean isFeatured() { return featured; }
     public void setFeatured(boolean featured) { this.featured = featured; }
+    public VendorType getVendorType() { return vendorType != null ? vendorType : VendorType.RESTAURANT; }
+    public void setVendorType(VendorType vendorType) { this.vendorType = vendorType != null ? vendorType : VendorType.RESTAURANT; }
+    public int getKitchenConcurrentCapacity() { return kitchenConcurrentCapacity > 0 ? kitchenConcurrentCapacity : 3; }
+    public void setKitchenConcurrentCapacity(int kitchenConcurrentCapacity) { this.kitchenConcurrentCapacity = Math.max(1, kitchenConcurrentCapacity); }
+    public int getKitchenBusyExtraMinutes() { return Math.max(0, kitchenBusyExtraMinutes); }
+    public void setKitchenBusyExtraMinutes(int kitchenBusyExtraMinutes) { this.kitchenBusyExtraMinutes = Math.max(0, kitchenBusyExtraMinutes); }
+    public String getWhatsappPhone() { return whatsappPhone; }
+    public void setWhatsappPhone(String whatsappPhone) { this.whatsappPhone = whatsappPhone; }
+    public String getMerchantUpiId() { return merchantUpiId; }
+    public void setMerchantUpiId(String merchantUpiId) { this.merchantUpiId = merchantUpiId; }
+    public String getTimezone() { return (timezone != null && !timezone.isBlank()) ? timezone : "Asia/Kolkata"; }
+    public void setTimezone(String timezone) { this.timezone = (timezone != null && !timezone.isBlank()) ? timezone.trim() : "Asia/Kolkata"; }
     public boolean isGoogleBusinessSetupCompleted() { return googleBusinessSetupCompleted; }
     public void setGoogleBusinessSetupCompleted(boolean googleBusinessSetupCompleted) { this.googleBusinessSetupCompleted = googleBusinessSetupCompleted; }
     public long getGoogleBusinessSetupCompletedAt() { return googleBusinessSetupCompletedAt; }

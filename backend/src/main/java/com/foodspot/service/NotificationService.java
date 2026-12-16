@@ -48,7 +48,7 @@ public class NotificationService {
     }
 
     public AppNotification notifyUser(String recipientUid, String title, String body, String type, String relatedEntityId) {
-        if (recipientUid == null || recipientUid.isBlank()) {
+        if (recipientUid == null || recipientUid.isBlank() || recipientUid.startsWith("guest_")) {
             return null;
         }
         AppNotification item = new AppNotification();

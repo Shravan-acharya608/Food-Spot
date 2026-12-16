@@ -8,11 +8,13 @@ rules_version = '2';
 //   Most collections (restaurants, menus, tables, orders, payments, refunds,
 //   coupons, couponRedemptions, reservations, dineInSessions, qrCodes,
 //   qrAnalyticsEvents, inventory, recipes, deliveryAssignments, reviews,
+//   preparationSchedules, kitchenAnnouncements, whatsappSessions,
 //   supportTickets, auditLogs, platformSettings, platformCategories) are
 //   written exclusively by the trusted Java Spring Boot backend via the
 //   Firebase Admin SDK (which bypasses Security Rules). Direct client writes
 //   on those collections are denied (`allow write: if false;`), while read
-//   access is tightly scoped by role, ownership, or public visibility status.
+//   access is tightly scoped by role, ownership, or public visibility status
+//   (or completely denied for backend-only collections like whatsappSessions).
 //
 // Collection: users/{uid}
 // Document ID: Firebase Auth UID
@@ -69,6 +71,12 @@ rules_version = '2';
 //
 // Backend-Managed Read-Scoped Collections (client writes denied):
 //   - orders/{orderId} and orders/{orderId}/statusHistory/{historyId}
+//   - preparationSchedules/{scheduleId} (restaurantId, orderId, scheduledPrepStartAt,
+//     estimatedReadyAt, status, tasks — readable by restaurant owner,
+//     MANAGE_KITCHEN/MANAGE_ORDERS staff, or admin)
+//   - kitchenAnnouncements/{announcementId} (restaurantId, orderId, type, message,
+//     dedupeKey, acknowledged — readable by restaurant owner,
+//     MANAGE_KITCHEN/MANAGE_ORDERS staff, or admin)
 //   - reservations/{reservationId}
 //   - dineInSessions/{sessionId}, qrCodes/{token}, qrAnalyticsEvents/{eventId}
 //   - payments/{paymentId}, refunds/{refundId}
@@ -78,6 +86,11 @@ rules_version = '2';
 //   - deliveryAssignments/{assignmentId}
 //   - supportTickets/{ticketId}
 //   - auditLogs/{logId}, platformSettings/{docId}, platformCategories/{catId}
+//
+// Backend-Only Private Collections (client reads and writes denied):
+//   - whatsappSessions/{phone} (phoneNumber, customerUid, selectedRestaurantId,
+//     draftItems, draftOrderType, draftTableNumber, draftArrivalTime, etc. —
+//     contains customer PII & draft order state; strictly backend-only)
 //
 // ===============================================================
 
@@ -622,6 +635,34 @@ service cloud.firestore {
     match /platformCategories/{catId} {
       allow read: if true;
       allow write: if false;
+    }
+
+    // ===============================================================
+    // Preparation Schedules & Kitchen Announcements (Backend-Managed Writes)
+    // ===============================================================
+
+    match /preparationSchedules/{scheduleId} {
+      allow read: if isRestaurantOwner(resource.data.restaurantId)
+        || isRestaurantStaff(resource.data.restaurantId, 'MANAGE_KITCHEN')
+        || isRestaurantStaff(resource.data.restaurantId, 'MANAGE_ORDERS')
+        || isAdmin();
+      allow write: if false;
+    }
+
+    match /kitchenAnnouncements/{announcementId} {
+      allow read: if isRestaurantOwner(resource.data.restaurantId)
+        || isRestaurantStaff(resource.data.restaurantId, 'MANAGE_KITCHEN')
+        || isRestaurantStaff(resource.data.restaurantId, 'MANAGE_ORDERS')
+        || isAdmin();
+      allow write: if false;
+    }
+
+    // ===============================================================
+    // WhatsApp Sessions (Strictly Backend-Only)
+    // ===============================================================
+
+    match /whatsappSessions/{phone} {
+      allow read, write: if false;
     }
   }
 }

@@ -15,7 +15,8 @@
       <p class="small muted">Submitted restaurants enter <strong>PENDING_APPROVAL</strong> and become publicly searchable once approved by a platform administrator.</p>
       <form id="restRegForm">
         <div class="form-row">
-          <div class="form-group"><label for="rName">Restaurant Name *</label><input id="rName" class="form-control" required></div>
+          <div class="form-group"><label for="rName">Business / Venue Name *</label><input id="rName" class="form-control" required></div>
+          <div class="form-group"><label for="rVendorType">Venue Type *</label><select id="rVendorType" class="form-control"><option value="RESTAURANT">Restaurant</option><option value="HOTEL">Hotel</option><option value="CAFE">Café</option><option value="STREET_FOOD_VENDOR">Street-Food Vendor</option></select></div>
           <div class="form-group"><label for="rCuisines">Cuisines (comma separated) *</label><input id="rCuisines" class="form-control" placeholder="North Indian, Chinese" required></div>
         </div>
         <div class="form-group"><label for="rDesc">Description *</label><textarea id="rDesc" class="form-control" rows="3" required></textarea></div>
@@ -37,6 +38,7 @@
         <div class="form-row">
           <div class="form-group"><label for="rMinOrder">Min Order (INR)</label><input id="rMinOrder" class="form-control" type="number" min="0" value="100"></div>
           <div class="form-group"><label for="rPrep">Prep Time (mins)</label><input id="rPrep" class="form-control" type="number" min="5" value="25"></div>
+          <div class="form-group"><label for="rStations">Cooking Stations</label><input id="rStations" class="form-control" type="number" min="1" max="20" value="3"></div>
           <div class="form-group"><label for="rRadius">Delivery Radius (km)</label><input id="rRadius" class="form-control" type="number" min="1" value="8"></div>
           <div class="form-group"><label for="rPriceTier">Price Tier</label><select id="rPriceTier" class="form-control"><option value="$">$</option><option value="$$" selected>$$</option><option value="$$$">$$$</option></select></div>
         </div>
@@ -53,11 +55,36 @@
   </main>
   <footer id="appFooter"></footer>
   <script type="module">
-    import { initSessionObserver } from "./js/auth.js";
-    import { api } from "./js/api.js";
+    import { initSessionObserver, hasNonCustomerRole } from "./js/auth.js";
+    import { api, clearFoodSpotCaches } from "./js/api.js";
     import { showToast } from "./js/ui.js";
 
-    initSessionObserver("dashboard", { requireAuth: true });
+    initSessionObserver("dashboard", {
+      requireAuth: true,
+      onReady: (s) => {
+        if (!s) return;
+        const roles = s.profile?.roles || [];
+        const isOwner = roles.includes("RESTAURANT_OWNER");
+        const isOtherStaff = hasNonCustomerRole(s) && !isOwner;
+        const isEstablishedCust = !isOwner && s.hasCustomerOrders;
+        if (!isOtherStaff && !isEstablishedCust) return;
+
+        const form = document.getElementById("restRegForm");
+        const submitBtn = form?.querySelector('button[type="submit"]');
+        if (submitBtn) submitBtn.disabled = true;
+        const msg = isOtherStaff
+          ? "Your account holds a Staff or Admin role and cannot also become a Restaurant Owner. Sign out and create a separate account."
+          : "This account already has Customer order history. One account cannot be both a Customer and a Restaurant Owner — please sign out and register a dedicated account for your restaurant.";
+        if (form && !document.getElementById("roleConflictBanner")) {
+          const warn = document.createElement("div");
+          warn.id = "roleConflictBanner";
+          warn.className = "notice-banner";
+          warn.style.borderColor = "#dc2626";
+          warn.innerHTML = `<strong>Separate Account Required:</strong> ${msg}`;
+          form.prepend(warn);
+        }
+      }
+    });
 
     document.getElementById("restRegForm").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -95,10 +122,13 @@
             reservationsAvailable: document.getElementById("optReserve").checked
           },
           vegOnly: document.getElementById("optVegOnly").checked,
-          priceTier: document.getElementById("rPriceTier").value
+          priceTier: document.getElementById("rPriceTier").value,
+          vendorType: document.getElementById("rVendorType").value,
+          kitchenConcurrentCapacity: Number(document.getElementById("rStations").value || 3)
         });
         sessionStorage.setItem("foodspot_active_restaurant_id", created.id);
         showToast("Restaurant submitted for admin approval!", "success");
+        clearFoodSpotCaches();
         window.location.href = "owner-dashboard.html";
       } catch (err) {
         showToast(err.message, "error");

@@ -15,6 +15,7 @@ public class OrderItemSnapshot {
     private List<String> addOnsSummary = new ArrayList<>();
     private String spiceLevel;
     private String instructions;
+    private int preparationTimeMinutes = 15;
 
     public OrderItemSnapshot() {}
 
@@ -40,4 +41,6 @@ public class OrderItemSnapshot {
     public void setSpiceLevel(String spiceLevel) { this.spiceLevel = spiceLevel; }
     public String getInstructions() { return instructions; }
     public void setInstructions(String instructions) { this.instructions = instructions; }
+    public int getPreparationTimeMinutes() { return preparationTimeMinutes; }
+    public void setPreparationTimeMinutes(int preparationTimeMinutes) { this.preparationTimeMinutes = preparationTimeMinutes; }
 }

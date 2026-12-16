@@ -82,6 +82,7 @@
 
     initSessionObserver("dashboard", {
       requireAuth: true,
+      allowedRoles: ["CUSTOMER"],
       onReady: async (s) => { if (s) loadAddresses(); }
     });
 

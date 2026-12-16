@@ -16,7 +16,8 @@
         <h1 style="margin:0;">Restaurant Profile &amp; Operating Hours</h1>
         <select id="restSelector" class="form-control" style="max-width:260px;"></select>
       </div>
-      <div id="profileBox" class="card"></div>
+      <div id="profileBox" class="card mb-2"></div>
+      <div id="payoutBox" class="card"></div>
     </main>
   </div>
   <footer id="appFooter"></footer>
@@ -24,17 +25,229 @@
     import { initSessionObserver } from "./js/auth.js";
     import { api } from "./js/api.js";
     import { loadManagedRestaurants } from "./js/owner-context.js";
-    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, renderEmpty, showToast } from "./js/ui.js";
+    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, renderEmpty, renderError, showToast } from "./js/ui.js";
 
     renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "restaurant-profile.html");
 
-    function renderForm(r) {
+    async function renderPayoutSection(r) {
+      const pBox = document.getElementById("payoutBox");
+      if (!r || !pBox) return;
+      pBox.innerHTML = `<p class="small muted">Loading direct payout configuration...</p>`;
+      try {
+        const p = await api.get(`/owner/restaurants/${encodeURIComponent(r.id)}/payout`).catch(() => ({
+          accountHolderName: "", maskedAccountNumber: "", ifscCode: "", upiVpa: r.merchantUpiId || "",
+          businessType: "proprietorship", razorpayAccountId: "", directSettlementEnabled: false,
+          platformFeePercent: 0, payoutStatus: "NOT_CONFIGURED", routeGatewayConfigured: false
+        }));
+        const routeActive = Boolean(p.directSettlementEnabled && p.razorpayAccountId);
+        pBox.innerHTML = `
+          <div class="flex-between mb-2">
+            <div>
+              <h2 style="margin:0;">Direct Bank Settlement (Razorpay Route)</h2>
+              <p class="small muted" style="margin:0.2rem 0 0;">Configure your own bank account &amp; UPI details so customer payments via Google Pay, PhonePe, or Razorpay can settle directly into your account.</p>
+            </div>
+            <span class="badge ${routeActive ? "badge-green" : (p.payoutStatus === "BANK_DETAILS_SAVED" ? "badge-amber" : "badge-gray")}">
+              ${routeActive ? "DIRECT SETTLEMENT ACTIVE" : escapeHtml(p.payoutStatus || "NOT CONFIGURED")}
+            </span>
+          </div>
+          ${p.maskedAccountNumber ? `<p class="small"><strong>Saved Bank Account:</strong> ${escapeHtml(p.maskedAccountNumber)} (${escapeHtml(p.ifscCode)})</p>` : ""}
+          <div class="card mb-2" style="padding:0.85rem;background:#f8fafc;border-left:4px solid var(--primary);">
+            <strong style="display:block;margin-bottom:0.35rem;">Fetch UPI ID using Owner's Mobile Number</strong>
+            <div class="form-row" style="align-items:flex-end;">
+              <div class="form-group" style="margin-bottom:0.25rem;">
+                <label for="poLookupPhone">Owner UPI Mobile No. (10 digits)</label>
+                <input id="poLookupPhone" class="form-control" type="tel" value="${escapeHtml(r.contact?.phone || "")}" placeholder="e.g. 9876543210">
+              </div>
+              <div class="form-group" style="margin-bottom:0.25rem;">
+                <label for="poLookupApp">Preferred UPI App</label>
+                <select id="poLookupApp" class="form-control">
+                  <option value="AUTO">Auto-Detect (All Apps)</option>
+                  <option value="PHONEPE">PhonePe (@ybl / @ibl / @axl)</option>
+                  <option value="GPAY">Google Pay (@okicici / @oksbi)</option>
+                  <option value="PAYTM">Paytm (@ptsbi / @pthdfc / @paytm)</option>
+                  <option value="BHIM">BHIM / Universal (@upi)</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin-bottom:0.25rem;display:flex;gap:0.4rem;flex-wrap:wrap;">
+                <button id="poLookupBtn" type="button" class="btn btn-secondary">Fetch UPI ID</button>
+                <button id="poSaveUpiQuickBtn" type="button" class="btn btn-primary">Save Fetched UPI</button>
+              </div>
+            </div>
+            <div id="poLookupResult" class="small mt-1"></div>
+          </div>
+          <form id="payoutSetupForm">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="poHolder">Account Holder / Business Legal Name *</label>
+                <input id="poHolder" class="form-control" value="${escapeHtml(p.accountHolderName || r.contact?.ownerName || "")}" required>
+              </div>
+              <div class="form-group">
+                <label for="poAcct">${p.maskedAccountNumber ? `New Bank Account Number (leave blank to keep ${escapeHtml(p.maskedAccountNumber)})` : "Bank Account Number *"}</label>
+                <input id="poAcct" class="form-control" placeholder="9-18 digit bank account number" ${p.maskedAccountNumber ? "" : "required"}>
+              </div>
+              <div class="form-group">
+                <label for="poIfsc">IFSC Code *</label>
+                <input id="poIfsc" class="form-control" value="${escapeHtml(p.ifscCode || "")}" placeholder="e.g. HDFC0001234" required>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="poUpi">Owner Merchant UPI ID (GPay / PhonePe / Paytm)</label>
+                <input id="poUpi" class="form-control" value="${escapeHtml(p.upiVpa || r.merchantUpiId || "")}" placeholder="e.g. stallname@okicici">
+              </div>
+              <div class="form-group">
+                <label for="poBizType">Business Type</label>
+                <select id="poBizType" class="form-control">
+                  ${["proprietorship", "individual", "partnership", "llp", "private_limited"].map(t => `<option value="${t}" ${p.businessType === t ? "selected" : ""}>${t.replaceAll("_", " ").toUpperCase()}</option>`).join("")}
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="poRzpAcc">Razorpay Route Linked Account ID (Optional)</label>
+                <input id="poRzpAcc" class="form-control" value="${escapeHtml(p.razorpayAccountId || "")}" placeholder="acc_... (set via Route or Admin)">
+              </div>
+            </div>
+            <div class="flex-row mt-1">
+              <button type="submit" class="btn btn-primary">Save Bank &amp; Payout Details</button>
+              <button id="createRouteBtn" type="button" class="btn btn-secondary">Auto-Link Razorpay Route Account</button>
+            </div>
+          </form>
+        `;
+
+        const setUpiEverywhere = (vpa) => {
+          const poUpiEl = document.getElementById("poUpi");
+          const erUpiEl = document.getElementById("erUpiId");
+          if (poUpiEl) poUpiEl.value = vpa;
+          if (erUpiEl) erUpiEl.value = vpa;
+        };
+
+        document.getElementById("poSaveUpiQuickBtn")?.addEventListener("click", async () => {
+          const upiVal = (document.getElementById("poUpi")?.value || document.getElementById("erUpiId")?.value || "").trim();
+          if (!upiVal) {
+            showToast("Fetch or enter a UPI ID first.", "error");
+            return;
+          }
+          setUpiEverywhere(upiVal);
+          try {
+            await api.put(`/restaurants/${encodeURIComponent(r.id)}`, {
+              name: document.getElementById("erName").value.trim(),
+              description: document.getElementById("erDesc").value.trim(),
+              logoUrl: document.getElementById("erLogo").value.trim(),
+              coverImageUrl: document.getElementById("erCover").value.trim(),
+              cuisineTypes: document.getElementById("erCuisines").value.split(",").map(s => s.trim()).filter(Boolean),
+              address: r.address,
+              contact: { ...(r.contact || {}), phone: document.getElementById("erPhone").value.trim() },
+              weeklyHolidays: document.getElementById("erHolidays").value.split(",").map(s => s.trim().toUpperCase()).filter(Boolean),
+              deliverySettings: {
+                ...(r.deliverySettings || {}),
+                estimatedPreparationMinutes: Number(document.getElementById("erPrep").value || 25)
+              },
+              orderingOptions: {
+                ...(r.orderingOptions || {}),
+                takeawayAvailable: document.getElementById("erTake").checked,
+                dineInAvailable: document.getElementById("erDine").checked
+              },
+              temporarilyClosed: document.getElementById("erTempClose").checked,
+              vendorType: document.getElementById("erVendorType").value,
+              kitchenConcurrentCapacity: Number(document.getElementById("erStations").value || 3),
+              merchantUpiId: upiVal
+            });
+            showToast(`Merchant UPI saved: ${upiVal}`, "success");
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+
+        document.getElementById("poLookupBtn")?.addEventListener("click", async () => {
+          const phone = document.getElementById("poLookupPhone").value.trim();
+          const preferredApp = document.getElementById("poLookupApp").value;
+          const resEl = document.getElementById("poLookupResult");
+          const btn = document.getElementById("poLookupBtn");
+          btn.disabled = true;
+          btn.textContent = "Fetching...";
+          resEl.innerHTML = `<span class="muted">Checking UPI handles for ${escapeHtml(phone)}...</span>`;
+          try {
+            const res = await api.post(`/owner/restaurants/${encodeURIComponent(r.id)}/payout/lookup-upi`, {
+              mobileNumber: phone,
+              preferredApp
+            });
+            if (res.resolvedVpa) setUpiEverywhere(res.resolvedVpa);
+            if (res.verified && res.customerName) {
+              const holderEl = document.getElementById("poHolder");
+              if (holderEl && !holderEl.value.trim()) holderEl.value = res.customerName;
+            }
+            const chips = (res.candidates || []).map(c =>
+              `<button type="button" class="btn btn-sm ${c.vpa === res.resolvedVpa ? "btn-primary" : "btn-outline"} upi-chip-btn" data-vpa="${escapeHtml(c.vpa)}">${escapeHtml(c.vpa)} · ${escapeHtml(c.appLabel)}</button>`
+            ).join(" ");
+            resEl.innerHTML = `
+              <div style="margin-bottom:0.4rem;">
+                <span class="badge ${res.verified ? "badge-green" : "badge-amber"}">${res.verified ? "✓ Verified via Razorpay NPCI" : "Mobile Handle Match"}</span>
+                ${res.customerName ? ` <strong>Account Holder:</strong> ${escapeHtml(res.customerName)}` : ""}
+                <span class="muted"> ${escapeHtml(res.note || "")}</span>
+              </div>
+              <div class="flex-row" style="flex-wrap:wrap;gap:0.4rem;">${chips}</div>`;
+            resEl.querySelectorAll(".upi-chip-btn").forEach(b => {
+              b.addEventListener("click", () => {
+                setUpiEverywhere(b.dataset.vpa);
+                resEl.querySelectorAll(".upi-chip-btn").forEach(x => x.className = "btn btn-sm btn-outline upi-chip-btn");
+                b.className = "btn btn-sm btn-primary upi-chip-btn";
+                showToast(`Selected UPI: ${b.dataset.vpa}`, "success");
+              });
+            });
+            showToast(res.verified ? `Verified UPI: ${res.resolvedVpa}` : `UPI pre-filled: ${res.resolvedVpa}`, res.verified ? "success" : "info");
+          } catch (err) {
+            resEl.innerHTML = `<span style="color:#b91c1c;">${escapeHtml(err.message)}</span>`;
+            showToast(err.message, "error");
+          } finally {
+            btn.disabled = false;
+            btn.textContent = "Fetch UPI ID";
+          }
+        });
+
+        document.getElementById("payoutSetupForm").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          try {
+            await api.put(`/owner/restaurants/${encodeURIComponent(r.id)}/payout`, {
+              accountHolderName: document.getElementById("poHolder").value.trim(),
+              bankAccountNumber: document.getElementById("poAcct").value.trim(),
+              ifscCode: document.getElementById("poIfsc").value.trim().toUpperCase(),
+              upiVpa: document.getElementById("poUpi").value.trim(),
+              businessType: document.getElementById("poBizType").value,
+              razorpayAccountId: document.getElementById("poRzpAcc").value.trim()
+            });
+            showToast("Direct bank & payout settings saved!", "success");
+            renderPayoutSection(r);
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
+
+        document.getElementById("createRouteBtn").addEventListener("click", async () => {
+          const btn = document.getElementById("createRouteBtn");
+          btn.disabled = true;
+          try {
+            const res = await api.post(`/owner/restaurants/${encodeURIComponent(r.id)}/payout/register-route`, {});
+            showToast(`Razorpay Route Linked Account active: ${res.razorpayAccountId}`, "success");
+            renderPayoutSection(r);
+          } catch (err) {
+            showToast(err.message, "error");
+          } finally {
+            btn.disabled = false;
+          }
+        });
+      } catch (err) {
+        pBox.innerHTML = `<p class="small" style="color:#b91c1c;">${escapeHtml(err.message)}</p>`;
+      }
+    }
+
+    function renderForm(r, loadErr = null) {
       const box = document.getElementById("profileBox");
-      if (!r) { renderEmpty(box, "No restaurant selected"); return; }
+      if (loadErr) { renderError(box, loadErr.message || "Unable to load restaurants", () => loadManagedRestaurants("restSelector", renderForm)); return; }
+      if (!r) { document.getElementById("payoutBox").innerHTML = ""; renderEmpty(box, "No restaurant selected"); return; }
       box.innerHTML = `
         <form id="editRestForm">
           <div class="form-row">
             <div class="form-group"><label>Name</label><input id="erName" class="form-control" value="${escapeHtml(r.name)}" required></div>
+            <div class="form-group"><label>Venue Type</label><select id="erVendorType" class="form-control">${["RESTAURANT", "HOTEL", "CAFE", "STREET_FOOD_VENDOR"].map(vt => `<option value="${vt}" ${(r.vendorType || "RESTAURANT") === vt ? "selected" : ""}>${vt.replaceAll("_", " ")}</option>`).join("")}</select></div>
             <div class="form-group"><label>Cuisines</label><input id="erCuisines" class="form-control" value="${escapeHtml((r.cuisineTypes || []).join(", "))}" required></div>
           </div>
           <div class="form-group"><label>Description</label><textarea id="erDesc" class="form-control" rows="2">${escapeHtml(r.description || "")}</textarea></div>
@@ -44,15 +257,15 @@
           </div>
           <div class="form-row">
             <div class="form-group"><label>Phone</label><input id="erPhone" class="form-control" value="${escapeHtml(r.contact?.phone || "")}"></div>
-            <div class="form-group"><label>Min Order (INR)</label><input id="erMin" class="form-control" type="number" value="${r.deliverySettings?.minimumOrder || 0}"></div>
-            <div class="form-group"><label>Prep Time (mins)</label><input id="erPrep" class="form-control" type="number" value="${r.deliverySettings?.estimatedPreparationMinutes || 25}"></div>
+            <div class="form-group"><label>Merchant UPI ID (GPay / PhonePe / Paytm)</label><input id="erUpiId" class="form-control" value="${escapeHtml(r.merchantUpiId || "")}" placeholder="e.g. yourname@okaxis or merchant@paytm"></div>
+            <div class="form-group"><label>Prep Time Base (mins)</label><input id="erPrep" class="form-control" type="number" value="${r.deliverySettings?.estimatedPreparationMinutes || 25}"></div>
+            <div class="form-group"><label>Cooking Stations</label><input id="erStations" class="form-control" type="number" min="1" max="20" value="${r.kitchenConcurrentCapacity || 3}"></div>
           </div>
           <div class="form-group"><label>Weekly Holidays (comma separated, e.g. MONDAY)</label><input id="erHolidays" class="form-control" value="${escapeHtml((r.weeklyHolidays || []).join(", "))}"></div>
           <div class="flex-row mb-2">
             <label class="small"><input id="erTempClose" type="checkbox" ${r.temporarilyClosed ? "checked" : ""}> Temporarily Closed</label>
-            <label class="small"><input id="erDeliv" type="checkbox" ${r.orderingOptions?.deliveryAvailable ? "checked" : ""}> Delivery Enabled</label>
-            <label class="small"><input id="erTake" type="checkbox" ${r.orderingOptions?.takeawayAvailable ? "checked" : ""}> Takeaway Enabled</label>
-            <label class="small"><input id="erDine" type="checkbox" ${r.orderingOptions?.dineInAvailable ? "checked" : ""}> Dine-In Enabled</label>
+            <label class="small"><input id="erTake" type="checkbox" ${r.orderingOptions?.takeawayAvailable !== false ? "checked" : ""}> Pre-Order on the Way Enabled</label>
+            <label class="small"><input id="erDine" type="checkbox" ${r.orderingOptions?.dineInAvailable !== false ? "checked" : ""}> Table QR Dining Enabled</label>
           </div>
           <button type="submit" class="btn btn-primary">Save Changes</button>
         </form>
@@ -71,19 +284,21 @@
           weeklyHolidays: document.getElementById("erHolidays").value.split(",").map(s => s.trim().toUpperCase()).filter(Boolean),
           deliverySettings: {
             ...(r.deliverySettings || {}),
-            minimumOrder: Number(document.getElementById("erMin").value || 0),
             estimatedPreparationMinutes: Number(document.getElementById("erPrep").value || 25)
           },
           orderingOptions: {
             ...(r.orderingOptions || {}),
-            deliveryAvailable: document.getElementById("erDeliv").checked,
             takeawayAvailable: document.getElementById("erTake").checked,
             dineInAvailable: document.getElementById("erDine").checked
           },
-          temporarilyClosed: document.getElementById("erTempClose").checked
+          temporarilyClosed: document.getElementById("erTempClose").checked,
+          vendorType: document.getElementById("erVendorType").value,
+          kitchenConcurrentCapacity: Number(document.getElementById("erStations").value || 3),
+          merchantUpiId: document.getElementById("erUpiId").value.trim()
         });
         showToast("Restaurant profile updated!", "success");
       });
+      renderPayoutSection(r);
     }
 
     initSessionObserver("dashboard", {

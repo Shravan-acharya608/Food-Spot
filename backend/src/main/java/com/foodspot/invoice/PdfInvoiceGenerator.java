@@ -19,7 +19,7 @@ import java.util.Locale;
 public class PdfInvoiceGenerator {
 
     private static final DateTimeFormatter DATE_FORMATTER =
-            DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a").withZone(ZoneId.systemDefault());
+            DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a").withZone(ZoneId.of("Asia/Kolkata"));
 
     public byte[] generateInvoicePdf(Order order) {
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {

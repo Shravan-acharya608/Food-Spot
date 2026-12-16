@@ -16,6 +16,12 @@
         ]
       },
       {
+        "source": "**/*.@(jpg|jpeg|png|webp|svg)",
+        "headers": [
+          { "key": "Cache-Control", "value": "public, max-age=86400" }
+        ]
+      },
+      {
         "source": "firebase-messaging-sw.js",
         "headers": [
           { "key": "Cache-Control", "value": "no-cache" }
@@ -26,6 +32,9 @@
   "firestore": {
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
+  },
+  "database": {
+    "rules": "database.rules.json"
   },
   "auth": {
     "providers": {

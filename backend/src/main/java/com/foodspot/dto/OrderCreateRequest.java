@@ -14,6 +14,13 @@ public class OrderCreateRequest {
     private String deliveryInstructions;
     private String pickupTime;
     private String dineInSessionId;
+    private String tableId;
+    private String tableNumber;
+    private Boolean advanceOrder;
+    private String expectedArrivalTime;
+    private String linkedReservationId;
+    private String paymentChannel;
+    private String customerArrivalMessage;
     private String couponCode;
     private OrderSource source = OrderSource.DIRECT;
     private String idempotencyKey;
@@ -30,6 +37,20 @@ public class OrderCreateRequest {
     public void setPickupTime(String pickupTime) { this.pickupTime = pickupTime; }
     public String getDineInSessionId() { return dineInSessionId; }
     public void setDineInSessionId(String dineInSessionId) { this.dineInSessionId = dineInSessionId; }
+    public String getTableId() { return tableId; }
+    public void setTableId(String tableId) { this.tableId = tableId; }
+    public String getTableNumber() { return tableNumber; }
+    public void setTableNumber(String tableNumber) { this.tableNumber = tableNumber; }
+    public Boolean getAdvanceOrder() { return advanceOrder; }
+    public void setAdvanceOrder(Boolean advanceOrder) { this.advanceOrder = advanceOrder; }
+    public String getExpectedArrivalTime() { return expectedArrivalTime; }
+    public void setExpectedArrivalTime(String expectedArrivalTime) { this.expectedArrivalTime = expectedArrivalTime; }
+    public String getLinkedReservationId() { return linkedReservationId; }
+    public void setLinkedReservationId(String linkedReservationId) { this.linkedReservationId = linkedReservationId; }
+    public String getPaymentChannel() { return paymentChannel; }
+    public void setPaymentChannel(String paymentChannel) { this.paymentChannel = paymentChannel; }
+    public String getCustomerArrivalMessage() { return customerArrivalMessage; }
+    public void setCustomerArrivalMessage(String customerArrivalMessage) { this.customerArrivalMessage = customerArrivalMessage; }
     public String getCouponCode() { return couponCode; }
     public void setCouponCode(String couponCode) { this.couponCode = couponCode; }
     public OrderSource getSource() { return source; }

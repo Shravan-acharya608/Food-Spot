@@ -1,5 +1,6 @@
 package com.foodspot.service;
 
+import com.foodspot.dto.OrderArrivalRequest;
 import com.foodspot.dto.ReservationCreateRequest;
 import com.foodspot.dto.ReservationStatusRequest;
 import com.foodspot.dto.TableRequest;
@@ -8,6 +9,7 @@ import com.foodspot.exception.ConflictException;
 import com.foodspot.exception.ForbiddenException;
 import com.foodspot.exception.ResourceNotFoundException;
 import com.foodspot.model.*;
+import com.foodspot.repository.OrderRepository;
 import com.foodspot.repository.ReservationRepository;
 import com.foodspot.repository.TableRepository;
 import com.foodspot.security.AuthenticatedUser;
@@ -15,6 +17,7 @@ import com.foodspot.security.PermissionGuard;
 import com.foodspot.utility.IdGenerator;
 import com.google.cloud.firestore.DocumentReference;
 import com.google.cloud.firestore.QuerySnapshot;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.DayOfWeek;
@@ -30,6 +33,8 @@ public class TableReservationService {
     private final RestaurantService restaurantService;
     private final NotificationService notificationService;
     private final PermissionGuard permissionGuard;
+    private OrderRepository orderRepository;
+    private OrderService orderService;
 
     public TableReservationService(
             TableRepository tableRepository,
@@ -42,6 +47,12 @@ public class TableReservationService {
         this.restaurantService = restaurantService;
         this.notificationService = notificationService;
         this.permissionGuard = permissionGuard;
+    }
+
+    @Autowired(required = false)
+    public void setOrderDependencies(OrderRepository orderRepository, OrderService orderService) {
+        this.orderRepository = orderRepository;
+        this.orderService = orderService;
     }
 
     public List<RestaurantTable> listTables(AuthenticatedUser user, String restaurantId) {
@@ -76,6 +87,77 @@ public class TableReservationService {
         tableRepository.findById(restaurantId, tableId)
                 .orElseThrow(() -> new ResourceNotFoundException("Table not found"));
         tableRepository.delete(restaurantId, tableId);
+    }
+
+    public Map<String, Object> checkAvailability(String restaurantId, String dateStr, String timeStr, int guestCount) {
+        Restaurant restaurant = restaurantService.getPublicById(restaurantId);
+        if (!restaurant.getOrderingOptions().isReservationsAvailable()) {
+            return Map.of(
+                    "available", false,
+                    "availableTableCount", 0,
+                    "totalFittingTables", 0,
+                    "availableSections", List.of(),
+                    "reason", "Table reservations are disabled for this restaurant"
+            );
+        }
+        try {
+            validateReservationDateTime(restaurant, dateStr, timeStr);
+        } catch (BadRequestException ex) {
+            return Map.of(
+                    "available", false,
+                    "availableTableCount", 0,
+                    "totalFittingTables", 0,
+                    "availableSections", List.of(),
+                    "reason", ex.getMessage()
+            );
+        }
+
+        List<RestaurantTable> eligibleTables = tableRepository.findByRestaurantId(restaurant.getId()).stream()
+                .filter(RestaurantTable::isActive)
+                .filter(t -> t.getStatus() != TableStatus.UNAVAILABLE)
+                .filter(t -> t.getCapacity() >= guestCount)
+                .sorted(Comparator.comparingInt(RestaurantTable::getCapacity))
+                .toList();
+
+        if (eligibleTables.isEmpty()) {
+            return Map.of(
+                    "available", false,
+                    "availableTableCount", 0,
+                    "totalFittingTables", 0,
+                    "availableSections", List.of(),
+                    "reason", "No tables fit " + guestCount + " guests"
+            );
+        }
+
+        Set<String> bookedTableIds = new HashSet<>();
+        for (Reservation r : reservationRepository.findByRestaurantId(restaurantId)) {
+            if (dateStr.equals(r.getDate()) && timeStr.equals(r.getTime())
+                    && (r.getStatus() == ReservationStatus.PENDING
+                    || r.getStatus() == ReservationStatus.CONFIRMED
+                    || r.getStatus() == ReservationStatus.CHECKED_IN)) {
+                bookedTableIds.add(r.getTableId());
+            }
+        }
+
+        List<RestaurantTable> openTables = eligibleTables.stream()
+                .filter(t -> !bookedTableIds.contains(t.getId()))
+                .toList();
+
+        List<String> sections = openTables.stream()
+                .map(RestaurantTable::getSection)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("available", !openTables.isEmpty());
+        result.put("availableTableCount", openTables.size());
+        result.put("totalFittingTables", eligibleTables.size());
+        result.put("availableSections", sections);
+        result.put("reason", openTables.isEmpty()
+                ? "All matching tables are already booked for " + dateStr + " at " + timeStr
+                : openTables.size() + " table(s) available for " + guestCount + " guests");
+        return result;
     }
 
     public Reservation createReservation(AuthenticatedUser user, ReservationCreateRequest req) {
@@ -173,37 +255,157 @@ public class TableReservationService {
 
         boolean isCustomer = user.getUid().equals(res.getCustomerUid());
         boolean isStaff = permissionGuard.hasRestaurantAccess(user, res.getRestaurantId(), StaffPermission.MANAGE_RESERVATIONS);
+        boolean isCustomerModification = isCustomer
+                && (req.getStatus() == res.getStatus() || req.getStatus() == ReservationStatus.PENDING || req.getStatus() == ReservationStatus.CONFIRMED)
+                && (req.getDate() != null || req.getTime() != null || req.getGuestCount() != null
+                || req.getSeatingPreference() != null || req.getSpecialRequests() != null);
 
         if (req.getStatus() == ReservationStatus.CANCELLED && isCustomer) {
             if (res.getStatus() == ReservationStatus.COMPLETED || res.getStatus() == ReservationStatus.CHECKED_IN) {
                 throw new BadRequestException("Cannot cancel a checked-in or completed reservation");
             }
+        } else if (isCustomerModification) {
+            if (res.getStatus() != ReservationStatus.PENDING && res.getStatus() != ReservationStatus.CONFIRMED) {
+                throw new BadRequestException("Only pending or confirmed reservations can be modified");
+            }
         } else if (!isStaff && !user.isAdmin()) {
             throw new ForbiddenException("You do not have permission to update this reservation");
         }
 
-        res.setStatus(req.getStatus());
+        if (req.getTableId() != null && !req.getTableId().isBlank() && (isStaff || user.isAdmin())) {
+            RestaurantTable tbl = tableRepository.findById(res.getRestaurantId(), req.getTableId().trim())
+                    .orElseThrow(() -> new ResourceNotFoundException("Selected table not found"));
+            res.setTableId(tbl.getId());
+            res.setTableNumber(tbl.getTableNumber());
+        }
+
+        boolean slotChanged = (req.getDate() != null && !req.getDate().equals(res.getDate()))
+                || (req.getTime() != null && !req.getTime().equals(res.getTime()))
+                || (req.getGuestCount() != null && !req.getGuestCount().equals(res.getGuestCount()));
+
+        if (slotChanged) {
+            String targetDate = req.getDate() != null ? req.getDate() : res.getDate();
+            String targetTime = req.getTime() != null ? req.getTime() : res.getTime();
+            int targetGuests = req.getGuestCount() != null ? req.getGuestCount() : res.getGuestCount();
+            Restaurant r = restaurantService.getPublicById(res.getRestaurantId());
+            validateReservationDateTime(r, targetDate, targetTime);
+
+            List<RestaurantTable> eligibleTables = tableRepository.findByRestaurantId(res.getRestaurantId()).stream()
+                    .filter(RestaurantTable::isActive)
+                    .filter(t -> t.getStatus() != TableStatus.UNAVAILABLE)
+                    .filter(t -> t.getCapacity() >= targetGuests)
+                    .sorted(Comparator.comparingInt(RestaurantTable::getCapacity))
+                    .toList();
+            if (eligibleTables.isEmpty()) {
+                throw new BadRequestException("CAPACITY_EXCEEDED", "No available table fits " + targetGuests + " guests");
+            }
+
+            Set<String> bookedTableIds = new HashSet<>();
+            for (Reservation other : reservationRepository.findByRestaurantId(res.getRestaurantId())) {
+                if (!other.getId().equals(res.getId())
+                        && targetDate.equals(other.getDate()) && targetTime.equals(other.getTime())
+                        && (other.getStatus() == ReservationStatus.PENDING
+                        || other.getStatus() == ReservationStatus.CONFIRMED
+                        || other.getStatus() == ReservationStatus.CHECKED_IN)) {
+                    bookedTableIds.add(other.getTableId());
+                }
+            }
+            RestaurantTable chosen = eligibleTables.stream()
+                    .filter(t -> !bookedTableIds.contains(t.getId()))
+                    .findFirst()
+                    .orElseThrow(() -> new ConflictException("SLOT_UNAVAILABLE",
+                            "All matching tables are booked for " + targetDate + " at " + targetTime));
+
+            res.setDate(targetDate);
+            res.setTime(targetTime);
+            res.setGuestCount(targetGuests);
+            res.setTableId(chosen.getId());
+            res.setTableNumber(chosen.getTableNumber());
+        }
+
+        if (req.getSeatingPreference() != null) {
+            res.setSeatingPreference(req.getSeatingPreference());
+        }
+        if (req.getSpecialRequests() != null) {
+            res.setSpecialRequests(req.getSpecialRequests());
+        }
         if (req.getRejectionReason() != null) {
             res.setRejectionReason(req.getRejectionReason());
         }
-        if (req.getDate() != null && req.getTime() != null) {
-            Restaurant r = restaurantService.getPublicById(res.getRestaurantId());
-            validateReservationDateTime(r, req.getDate(), req.getTime());
-            res.setDate(req.getDate());
-            res.setTime(req.getTime());
-        }
-        if (req.getGuestCount() != null) {
-            res.setGuestCount(req.getGuestCount());
-        }
+
+        res.setStatus(req.getStatus());
         res.setUpdatedAt(System.currentTimeMillis());
         reservationRepository.save(res);
 
+        // IMPORTANT (Module 4): Never cancel linked paid food orders when a reservation expires (NO_SHOW) or is cancelled.
+        // Reservations and food orders remain separate, linkable records.
+
         notificationService.notifyUser(res.getCustomerUid(),
-                "Reservation " + req.getStatus().name(),
+                "Reservation " + res.getStatus().name(),
                 "Your reservation " + res.getReservationCode() + " at " + res.getRestaurantName()
-                        + " is now " + req.getStatus().name() + ".",
-                "RESERVATION_" + req.getStatus().name(), res.getId());
+                        + " is now " + res.getStatus().name() + ".",
+                "RESERVATION_" + res.getStatus().name(), res.getId());
         return res;
+    }
+
+    public Map<String, Object> checkInAndLinkOrder(
+            AuthenticatedUser staff,
+            String reservationId,
+            String tableId,
+            String orderId) {
+        Reservation res = reservationRepository.findById(reservationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Reservation not found"));
+        permissionGuard.requireRestaurantAccess(staff, res.getRestaurantId(), StaffPermission.MANAGE_RESERVATIONS);
+
+        if (res.getStatus() == ReservationStatus.CANCELLED || res.getStatus() == ReservationStatus.REJECTED) {
+            throw new BadRequestException("RESERVATION_INACTIVE", "Cannot check in a cancelled or rejected reservation");
+        }
+
+        String assignedTableId = (tableId != null && !tableId.isBlank()) ? tableId.trim() : res.getTableId();
+        if (assignedTableId != null && !assignedTableId.isBlank()) {
+            RestaurantTable tbl = tableRepository.findById(res.getRestaurantId(), assignedTableId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Table not found"));
+            res.setTableId(tbl.getId());
+            res.setTableNumber(tbl.getTableNumber());
+            tbl.setStatus(TableStatus.OCCUPIED);
+            tableRepository.save(res.getRestaurantId(), tbl);
+        }
+
+        res.setStatus(ReservationStatus.CHECKED_IN);
+        res.setUpdatedAt(System.currentTimeMillis());
+        reservationRepository.save(res);
+
+        Order linkedOrder = null;
+        if (orderId != null && !orderId.isBlank() && orderService != null) {
+            OrderArrivalRequest arrivalReq = new OrderArrivalRequest();
+            arrivalReq.setTableId(res.getTableId());
+            arrivalReq.setTableNumber(res.getTableNumber());
+            arrivalReq.setReservationId(res.getId());
+            arrivalReq.setRequestServing(true);
+            Map<String, Object> arrivalRes = orderService.confirmArrivalAndAssignTable(staff, orderId.trim(), arrivalReq);
+            linkedOrder = (Order) arrivalRes.get("order");
+        } else if (orderRepository != null) {
+            // Auto-link any advance order linked to this reservation
+            for (Order o : orderRepository.findByRestaurantId(res.getRestaurantId())) {
+                if (res.getId().equals(o.getLinkedReservationId()) && !o.getStatus().isTerminal() && orderService != null) {
+                    OrderArrivalRequest arrivalReq = new OrderArrivalRequest();
+                    arrivalReq.setTableId(res.getTableId());
+                    arrivalReq.setTableNumber(res.getTableNumber());
+                    arrivalReq.setReservationId(res.getId());
+                    arrivalReq.setRequestServing(true);
+                    Map<String, Object> arrivalRes = orderService.confirmArrivalAndAssignTable(staff, o.getId(), arrivalReq);
+                    linkedOrder = (Order) arrivalRes.get("order");
+                    break;
+                }
+            }
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("reservation", res);
+        if (linkedOrder != null) {
+            out.put("linkedOrder", linkedOrder);
+        }
+        return out;
     }
 
     private void validateReservationDateTime(Restaurant restaurant, String dateStr, String timeStr) {

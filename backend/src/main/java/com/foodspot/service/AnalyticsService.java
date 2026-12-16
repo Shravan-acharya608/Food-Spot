@@ -43,6 +43,8 @@ public class AnalyticsService {
         this.permissionGuard = permissionGuard;
     }
 
+    private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Kolkata");
+
     public Map<String, Object> getRestaurantAnalytics(AuthenticatedUser user, String restaurantId, String fromDateStr, String toDateStr) {
         permissionGuard.requireRestaurantAccess(user, restaurantId, StaffPermission.VIEW_REPORTS);
 
@@ -51,12 +53,13 @@ public class AnalyticsService {
 
         List<Order> allOrders = orderRepository.findByRestaurantId(restaurantId).stream()
                 .filter(o -> o.getCreatedAt() >= fromMs && o.getCreatedAt() <= toMs)
+                .filter(o -> o.getStatus() != OrderStatus.AWAITING_PAYMENT)
                 .toList();
 
-        LocalDate today = LocalDate.now();
-        long todayStart = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
-        long weekStart = today.minusDays(7).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
-        long monthStart = today.minusDays(30).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        LocalDate today = LocalDate.now(DEFAULT_ZONE);
+        long todayStart = today.atStartOfDay(DEFAULT_ZONE).toInstant().toEpochMilli();
+        long weekStart = today.minusDays(7).atStartOfDay(DEFAULT_ZONE).toInstant().toEpochMilli();
+        long monthStart = today.minusDays(30).atStartOfDay(DEFAULT_ZONE).toInstant().toEpochMilli();
 
         long todayOrders = allOrders.stream().filter(o -> o.getCreatedAt() >= todayStart).count();
         long pendingOrders = allOrders.stream().filter(o ->
@@ -84,8 +87,8 @@ public class AnalyticsService {
             String src = o.getSource() != null ? o.getSource().name() : "DIRECT";
             orderSources.merge(src, 1L, Long::sum);
 
-            if (o.getStatus() != OrderStatus.CANCELLED && o.getStatus() != OrderStatus.REJECTED) {
-                LocalDate day = Instant.ofEpochMilli(o.getCreatedAt()).atZone(ZoneId.systemDefault()).toLocalDate();
+            if (isVerifiedPaidOrder(o) && o.getStatus() != OrderStatus.CANCELLED && o.getStatus() != OrderStatus.REJECTED) {
+                LocalDate day = Instant.ofEpochMilli(o.getCreatedAt()).atZone(DEFAULT_ZONE).toLocalDate();
                 dailyRevenueSeries.merge(day.toString(), o.getTotal(), Double::sum);
                 for (OrderItemSnapshot snap : o.getItemsSnapshot()) {
                     itemCounts.merge(snap.getItemName(), snap.getQuantity(), Integer::sum);
@@ -197,9 +200,17 @@ public class AnalyticsService {
         }
     }
 
+    private boolean isVerifiedPaidOrder(Order o) {
+        if (o == null || o.getStatus() == OrderStatus.AWAITING_PAYMENT) {
+            return false;
+        }
+        return o.getPaymentStatus() == PaymentStatus.SUCCESS || o.getPaymentStatus() == PaymentStatus.PARTIALLY_REFUNDED;
+    }
+
     private double sumRevenue(List<Order> orders, long sinceMs) {
         return orders.stream()
                 .filter(o -> o.getCreatedAt() >= sinceMs)
+                .filter(this::isVerifiedPaidOrder)
                 .filter(o -> o.getStatus() != OrderStatus.CANCELLED && o.getStatus() != OrderStatus.REJECTED)
                 .mapToDouble(Order::getTotal)
                 .sum();
@@ -207,12 +218,12 @@ public class AnalyticsService {
 
     private long parseDateStart(String dateStr, long fallback) {
         if (dateStr == null || dateStr.isBlank()) return fallback;
-        return LocalDate.parse(dateStr).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        return LocalDate.parse(dateStr).atStartOfDay(DEFAULT_ZONE).toInstant().toEpochMilli();
     }
 
     private long parseDateEnd(String dateStr, long fallback) {
         if (dateStr == null || dateStr.isBlank()) return fallback;
-        return LocalDate.parse(dateStr).plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() - 1;
+        return LocalDate.parse(dateStr).plusDays(1).atStartOfDay(DEFAULT_ZONE).toInstant().toEpochMilli() - 1;
     }
 
     private String csv(String s) {

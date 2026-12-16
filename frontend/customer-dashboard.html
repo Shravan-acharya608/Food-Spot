@@ -16,19 +16,22 @@
       <div class="kpi-grid">
         <div class="kpi-card"><div class="kpi-label">Active Orders</div><div id="kpiActiveOrders" class="kpi-value">0</div></div>
         <div class="kpi-card"><div class="kpi-label">Total Orders</div><div id="kpiTotalOrders" class="kpi-value">0</div></div>
-        <div class="kpi-card"><div class="kpi-label">Reservations</div><div id="kpiReservations" class="kpi-value">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">Pre-Orders</div><div id="kpiReservations" class="kpi-value">0</div></div>
         <div class="kpi-card"><div class="kpi-label">Favourites</div><div id="kpiFavs" class="kpi-value">0</div></div>
       </div>
-      <div class="grid grid-2">
-        <section class="card">
-          <div class="flex-between mb-2"><h3 style="margin:0;">Recent Orders</h3><a href="orders.html" class="small">View all</a></div>
-          <div id="recentOrders"></div>
-        </section>
-        <section class="card">
-          <div class="flex-between mb-2"><h3 style="margin:0;">Upcoming Reservations</h3><a href="reservations.html" class="small">View all</a></div>
-          <div id="recentReservations"></div>
-        </section>
-      </div>
+      <section class="card mb-2" style="background:#f8faf8;border-left:4px solid var(--accent);">
+        <div class="flex-between">
+          <div>
+            <strong>Arriving at a restaurant or seated at a table?</strong>
+            <div class="small muted">Use the built-in Table QR Scanner on the homepage to scan any table QR or order right away.</div>
+          </div>
+          <a href="index.html#tableScannerSection" class="btn btn-sm btn-primary">Open Table QR Scanner</a>
+        </div>
+      </section>
+      <section class="card">
+        <div class="flex-between mb-2"><h3 style="margin:0;">Recent Orders</h3><a href="orders.html" class="small">View all</a></div>
+        <div id="recentOrders"></div>
+      </section>
     </main>
   </div>
   <footer id="appFooter"></footer>
@@ -39,58 +42,45 @@
 
     const SIDEBAR = [
       { href: "customer-dashboard.html", label: "Overview", icon: "🏠" },
-      { href: "orders.html", label: "My Orders", icon: "🧾" },
-      { href: "cart.html", label: "Shopping Cart", icon: "🛒" },
-      { href: "reservations.html", label: "Reservations", icon: "📅" },
-      { href: "favourites.html", label: "Favourites", icon: "♥" },
-      { href: "addresses.html", label: "Saved Addresses", icon: "📍" },
-      { href: "profile.html", label: "Profile & Payments", icon: "👤" },
+      { href: "index.html#tableScannerSection", label: "Scan Table QR", icon: "📷" },
+      { href: "orders.html", label: "My Orders & Bills", icon: "🧾" },
+      { href: "cart.html", label: "Order Cart", icon: "🛒" },
+      { href: "favourites.html", label: "Saved Venues", icon: "♥" },
+      { href: "profile.html", label: "Profile", icon: "👤" },
       { href: "notifications.html", label: "Notifications", icon: "🔔" },
-      { href: "support.html", label: "Support Tickets", icon: "💬" }
+      { href: "support.html", label: "Support", icon: "💬" }
     ];
     renderSidebar("customerSidebar", SIDEBAR, "customer-dashboard.html");
 
     initSessionObserver("dashboard", {
       requireAuth: true,
+      allowedRoles: ["CUSTOMER"],
       onReady: async (session) => {
         if (!session) return;
         document.getElementById("custName").textContent = session.profile.fullName;
         const ordEl = document.getElementById("recentOrders");
-        const resEl = document.getElementById("recentReservations");
         renderLoading(ordEl, "Loading orders...");
-        renderLoading(resEl, "Loading reservations...");
 
-        const [orders, reservations, favs] = await Promise.all([
+        const [orders, favs] = await Promise.all([
           api.get("/me/orders").catch(() => []),
-          api.get("/me/reservations").catch(() => []),
           api.get("/me/favourites").catch(() => [])
         ]);
 
         const activeCount = orders.filter(o => !["COMPLETED", "DELIVERED", "CANCELLED", "REJECTED"].includes(o.status)).length;
+        const preOrdersCount = orders.filter(o => o.advanceOrder).length;
         document.getElementById("kpiActiveOrders").textContent = String(activeCount);
         document.getElementById("kpiTotalOrders").textContent = String(orders.length);
-        document.getElementById("kpiReservations").textContent = String(reservations.length);
+        document.getElementById("kpiReservations").textContent = String(preOrdersCount);
         document.getElementById("kpiFavs").textContent = String(favs.length);
 
         if (orders.length === 0) {
-          renderEmpty(ordEl, "No orders yet", "Explore restaurants and place your first order.", `<a href="restaurants.html" class="btn btn-sm btn-primary mt-1">Browse Restaurants</a>`);
+          renderEmpty(ordEl, "No orders yet", "Explore restaurants or scan a table QR to place your first order.", `<a href="restaurants.html" class="btn btn-sm btn-primary mt-1">Browse Restaurants</a>`);
         } else {
-          ordEl.innerHTML = orders.slice(0, 5).map(o => `
+          ordEl.innerHTML = orders.slice(0, 6).map(o => `
             <div class="flex-between small" style="padding:0.55rem 0;border-bottom:1px solid var(--border);">
-              <div><strong>${escapeHtml(o.orderNumber)}</strong><div class="muted">${escapeHtml(o.restaurantName)}</div></div>
-              <span class="badge badge-amber">${escapeHtml(o.status)}</span>
-              <a href="order-details.html?id=${encodeURIComponent(o.id)}">${formatCurrency(o.total)} →</a>
-            </div>
-          `).join("");
-        }
-
-        if (reservations.length === 0) {
-          renderEmpty(resEl, "No reservations yet", "Book a table directly from any restaurant page.");
-        } else {
-          resEl.innerHTML = reservations.slice(0, 5).map(r => `
-            <div class="flex-between small" style="padding:0.55rem 0;border-bottom:1px solid var(--border);">
-              <div><strong>${escapeHtml(r.restaurantName)}</strong><div class="muted">${escapeHtml(r.date)} at ${escapeHtml(r.time)} (${r.guestCount} guests)</div></div>
-              <span class="badge badge-green">${escapeHtml(r.status)}</span>
+              <div><strong>${escapeHtml(o.orderNumber)}</strong><div class="muted">${escapeHtml(o.restaurantName)}${o.tableReference ? ` · Table ${escapeHtml(o.tableReference)}` : ""}</div></div>
+              <span class="badge ${o.paymentStatus === "SUCCESS" ? "badge-green" : "badge-amber"}">${escapeHtml(o.status)}</span>
+              <a href="order-details.html?id=${encodeURIComponent(o.id)}">${formatCurrency(o.total)} &rarr;</a>
             </div>
           `).join("");
         }

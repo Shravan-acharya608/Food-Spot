@@ -3,8 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>FoodSpot — Discover Great Restaurants, Order Online &amp; Reserve Tables</title>
-  <meta name="description" content="FoodSpot connects food lovers with approved local restaurants for delivery, takeaway, table reservations, and contactless QR dine-in ordering.">
+  <title>FoodSpot — Direct Table QR &amp; En-Route Pre-Ordering</title>
+  <link rel="preconnect" href="https://foodspot-backend-gt62.onrender.com" crossorigin>
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+  <meta name="description" content="FoodSpot connects diners with approved restaurants and street-food vendors for direct Table QR ordering and en-route pre-orders.">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -13,28 +15,55 @@
   <section class="hero">
     <div class="container hero-grid">
       <div>
-        <span class="badge badge-red">Multi-Restaurant Ordering &amp; Table QR Dining</span>
-        <h1>Fresh meals from local kitchens, delivered or ready at your table.</h1>
-        <p class="muted">Discover verified restaurants, customize every dish, track live kitchen preparation, reserve tables, or scan a table QR to order directly.</p>
+        <span class="badge badge-red">Direct Table QR &amp; En-Route Pre-Ordering</span>
+        <h1>Fresh meals from restaurants &amp; street-food vendors — ready when you arrive.</h1>
+        <p class="muted">Scan the Common Table QR at your table using your camera or Google Lens, or browse restaurants on your way, select your dishes &amp; arrival time for today, pay online via Razorpay, and scan your table QR when seated.</p>
+        <div id="heroQuickAuth" class="quick-login-strip">
+          <button id="heroGoogleLoginBtn" type="button" class="btn btn-google-inline">
+            <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+            <span>Continue with Google (1-Step Login)</span>
+          </button>
+          <a href="login.html" class="btn btn-sm btn-outline">Email Sign In</a>
+          <span class="small muted">One tap to order, pay &amp; scan at your table.</span>
+        </div>
+
         <form id="heroSearchForm" class="hero-search mt-2">
-          <input id="heroQuery" type="search" placeholder="Search restaurants, dishes, or cuisines..." aria-label="Search restaurants or dishes">
+          <input id="heroQuery" type="search" placeholder="Search restaurants, street-food stalls, or dishes..." aria-label="Search restaurants or dishes">
           <input id="heroLocation" type="text" placeholder="City or area..." aria-label="Location">
           <button type="submit" class="btn btn-primary">Find Food</button>
         </form>
         <div class="flex-row mt-2">
+          <button id="heroOpenScannerBtn" type="button" class="btn btn-sm btn-accent">📷 Scan Table QR</button>
           <a href="restaurants.html?openNow=true" class="btn btn-sm btn-secondary">Open Now</a>
+          <a href="restaurants.html?vendorType=STREET_FOOD_VENDOR" class="btn btn-sm btn-outline">Street-Food Vendors</a>
           <a href="restaurants.html?vegOnly=true" class="btn btn-sm btn-outline">Pure Veg</a>
-          <a href="restaurants.html?deliveryAvailable=true" class="btn btn-sm btn-outline">Fast Delivery</a>
-          <a href="restaurant-registration.html" class="btn btn-sm btn-outline">Partner Your Restaurant</a>
         </div>
       </div>
       <div>
-        <img class="hero-image" src="https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1000&q=80" alt="Assorted freshly prepared restaurant dishes" onerror="this.src='https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80'">
+        <img class="hero-image" src="assets/hero-foodspot.jpg" alt="Assorted freshly prepared restaurant dishes" fetchpriority="high" decoding="async">
       </div>
     </div>
   </section>
 
   <main class="container">
+    <section id="activePreOrdersBanner" class="section" style="display:none;padding-bottom:0;"></section>
+
+    <section id="tableScannerSection" class="section" style="padding-bottom:0;">
+      <div class="card" style="border-left:5px solid var(--accent);background:var(--accent-soft);">
+        <div class="flex-between">
+          <div>
+            <span class="badge badge-green">Arrived at the Restaurant or Seated at a Table?</span>
+            <h2 style="margin:0.35rem 0 0.25rem;">Built-in Table QR Code Scanner</h2>
+            <p class="small muted" style="margin:0;">Scan any table's FoodSpot QR code right from here to link your pre-order to your table or browse the table menu &amp; pay.</p>
+          </div>
+          <div class="flex-row">
+            <button id="openQrScannerBtn" type="button" class="btn btn-primary">📷 Open Camera QR Scanner</button>
+            <a href="orders.html" class="btn btn-outline btn-sm">My Pre-Orders</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section class="section">
       <div class="section-header">
         <h2>Popular Cuisines</h2>
@@ -71,16 +100,16 @@
       </div>
       <div class="grid grid-3">
         <article class="card">
-          <h3>1. Discover &amp; Customize</h3>
-          <p class="muted small">Search approved restaurants by cuisine, location, dietary preference, or dish and customize portion sizes, spice levels, and add-ons.</p>
+          <h3>1. Direct Table QR Ordering</h3>
+          <p class="muted small">Scan the Common Table QR with your camera or Google Lens, select your table number, pay online via Razorpay (UPI / Cards / NetBanking), and receive your verified bill.</p>
         </article>
         <article class="card">
-          <h3>2. Delivery, Takeaway or Table QR</h3>
-          <p class="muted small">Order to your doorstep, schedule self-pickup, book a table in advance, or scan a table QR for instant multi-round dine-in ordering.</p>
+          <h3>2. En-Route Pre-Order (Today)</h3>
+          <p class="muted small">On your way? Pick your dishes and today's arrival time, complete verified online payment, then scan the table QR when you sit down to link your order automatically.</p>
         </article>
         <article class="card">
-          <h3>3. Live Kitchen &amp; OTP Delivery</h3>
-          <p class="muted small">Track every status transition from kitchen preparation to OTP-verified delivery, download tax invoices, and share verified reviews.</p>
+          <h3>3. Smart Kitchen Voice Assistant</h3>
+          <p class="muted small">Owners and kitchen staff see consolidated dish preparation schedules (IST) with hands-free automatic voice announcements.</p>
         </article>
       </div>
     </section>
@@ -89,12 +118,12 @@
       <div class="card" style="background:var(--secondary);">
         <div class="flex-between">
           <div>
-            <h2 style="margin:0 0 0.4rem;">Why Customers &amp; Restaurants Choose FoodSpot</h2>
-            <p class="muted" style="margin:0;">Server-verified totals, real inventory &amp; kitchen sync, printable QR posters, and transparent analytics.</p>
+            <h2 style="margin:0 0 0.4rem;">Ready to Order or Already Seated?</h2>
+            <p class="muted" style="margin:0;">Tap once to sign in, browse nearby venues, pre-order for today, or scan your table QR to get food served.</p>
           </div>
           <div class="flex-row">
-            <a href="register.html" class="btn btn-primary">Create Free Account</a>
-            <a href="restaurant-registration.html" class="btn btn-outline">Register Restaurant</a>
+            <a href="restaurants.html" class="btn btn-primary">Browse Restaurants</a>
+            <button type="button" id="footerScannerBtn" class="btn btn-accent">Scan Table QR</button>
           </div>
         </div>
       </div>
@@ -104,11 +133,321 @@
   <footer id="appFooter"></footer>
 
   <script type="module">
-    import { initSessionObserver } from "./js/auth.js";
-    import { api } from "./js/api.js";
-    import { escapeHtml, formatCurrency, imgWithFallback, renderLoading, renderEmpty, renderError } from "./js/ui.js";
+    import { initSessionObserver, loginWithGoogle, mapAuthError, getCachedSession, hasNonCustomerRole } from "./js/auth.js";
+    import { api, readSessionCache, writeSessionCache } from "./js/api.js";
+    import { escapeHtml, formatCurrency, formatTimeShort, imgWithFallback, openModal, closeModal, resolveDashboardLink, renderLoading, renderEmpty, renderError, showToast } from "./js/ui.js";
 
-    initSessionObserver("home");
+    let pendingPreOrders = [];
+    let scannerStream = null;
+    let scannerRaf = null;
+
+    function loadJsQrLibrary() {
+      if (window.jsQR) return Promise.resolve(window.jsQR);
+      return new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js";
+        s.onload = () => resolve(window.jsQR);
+        s.onerror = () => reject(new Error("Could not load fallback QR decoder"));
+        document.head.appendChild(s);
+      });
+    }
+
+    function stopScannerCamera() {
+      if (scannerRaf) { cancelAnimationFrame(scannerRaf); scannerRaf = null; }
+      if (scannerStream) {
+        scannerStream.getTracks().forEach(t => t.stop());
+        scannerStream = null;
+      }
+    }
+
+    function parseQrDecodedTarget(rawText) {
+      const val = String(rawText || "").trim();
+      if (!val) return null;
+      try {
+        const u = new URL(val);
+        return {
+          qr: u.searchParams.get("qr"),
+          slug: u.searchParams.get("slug"),
+          id: u.searchParams.get("id")
+        };
+      } catch {
+        if (/^[A-Za-z0-9_-]{10,64}$/.test(val)) return { qr: val };
+        return null;
+      }
+    }
+
+    async function handleScannedQrTarget(rawText, preselectedOrderId = "") {
+      const parsed = parseQrDecodedTarget(rawText);
+      if (!parsed || (!parsed.qr && !parsed.slug && !parsed.id)) {
+        showToast("Not a valid FoodSpot restaurant or table QR code.", "error");
+        return;
+      }
+      stopScannerCamera();
+      if (!parsed.qr && parsed.slug) {
+        closeModal();
+        window.location.href = `restaurant-details.html?slug=${encodeURIComponent(parsed.slug)}`;
+        return;
+      }
+      if (!parsed.qr && parsed.id) {
+        closeModal();
+        window.location.href = `restaurant-details.html?id=${encodeURIComponent(parsed.id)}`;
+        return;
+      }
+
+      try {
+        const qrInfo = await api.get(`/public/qr/${encodeURIComponent(parsed.qr)}`);
+        const matchingOrders = pendingPreOrders.filter(o => o.restaurantId === qrInfo.restaurantId);
+        const targetOrder = preselectedOrderId
+          ? pendingPreOrders.find(o => o.id === preselectedOrderId && o.restaurantId === qrInfo.restaurantId)
+          : matchingOrders[0];
+
+        if (targetOrder && getCachedSession()) {
+          const tables = await api.get(`/public/restaurants/${encodeURIComponent(qrInfo.restaurantId)}/tables`).catch(() => []);
+          openModal(`Confirm Your Table — ${qrInfo.restaurantName}`, `
+            <p class="small">Linking your booking <strong>${escapeHtml(targetOrder.orderNumber)}</strong> (${(targetOrder.itemsSnapshot || []).map(i => `${i.quantity}× ${escapeHtml(i.itemName)}`).join(", ")}) at <strong>${escapeHtml(qrInfo.restaurantName)}</strong>.</p>
+            <div class="form-group">
+              <label for="scanLinkTableSel">Select Your Table Number</label>
+              <select id="scanLinkTableSel" class="form-control">
+                <option value="">-- Choose Table --</option>
+                ${tables.map(t => `<option value="${escapeHtml(t.id)}">Table ${escapeHtml(t.tableNumber)} (${escapeHtml(t.section || "Main")}) — ${escapeHtml(t.status)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="scanLinkTableManual">Or Enter Table Number Printed Next to QR (if unlisted)</label>
+              <input id="scanLinkTableManual" class="form-control" placeholder="e.g. 4">
+            </div>
+            <div class="flex-row" style="gap:0.5rem;">
+              <button id="confirmScannedArrivalBtn" type="button" class="btn btn-accent" style="flex:1;">Confirm Table &amp; Serve Pre-Paid Food</button>
+            </div>
+          `);
+          const submitScannedArrival = async () => {
+            const tableId = document.getElementById("scanLinkTableSel").value;
+            const tableNumber = document.getElementById("scanLinkTableManual").value.trim();
+            if (!tableId && !tableNumber) {
+              showToast("Please select or enter your table number.", "error");
+              return;
+            }
+            try {
+              const res = await api.post(`/orders/${encodeURIComponent(targetOrder.id)}/arrive`, {
+                qrToken: parsed.qr,
+                tableId: tableId || null,
+                tableNumber: tableNumber || null,
+                requestServing: true
+              });
+              if (res.session) sessionStorage.setItem("foodspot_dine_in_session", JSON.stringify(res.session));
+              closeModal();
+              showToast(`Table ${res.order.tableReference} linked! Food is on the way.`, "success");
+              window.location.href = `order-details.html?id=${encodeURIComponent(targetOrder.id)}`;
+            } catch (err) {
+              showToast(err.message, "error");
+            }
+          };
+          document.getElementById("confirmScannedArrivalBtn").addEventListener("click", submitScannedArrival);
+          return;
+        }
+
+        closeModal();
+        const extra = preselectedOrderId ? `&linkOrderId=${encodeURIComponent(preselectedOrderId)}` : "";
+        window.location.href = `public-order.html?slug=${encodeURIComponent(qrInfo.restaurantSlug)}&qr=${encodeURIComponent(parsed.qr)}${extra}`;
+      } catch (err) {
+        showToast(err.message || "Could not validate scanned QR code.", "error");
+      }
+    }
+
+    async function openTableScannerModal(preselectedOrderId = "") {
+      openModal("Scan Table QR Code", `
+        <p class="small muted">Point your phone camera at the restaurant's Table Menu QR code to proceed with your order or browse the table menu.</p>
+        <div style="position:relative;background:#111;border-radius:10px;overflow:hidden;min-height:210px;display:flex;align-items:center;justify-content:center;">
+          <video id="qrScanVideo" playsinline muted autoplay style="width:100%;max-height:260px;object-fit:cover;"></video>
+          <span id="qrScanStatus" style="position:absolute;bottom:8px;left:8px;right:8px;background:rgba(0,0,0,0.68);color:#fff;padding:0.35rem 0.6rem;border-radius:6px;font-size:0.8rem;text-align:center;">Starting rear camera...</span>
+        </div>
+        <div class="mt-2" style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+          <label for="qrFileCapture" class="btn btn-secondary btn-sm" style="flex:1;margin:0;cursor:pointer;">📷 Snap / Upload QR Photo</label>
+          <input id="qrFileCapture" type="file" accept="image/*" capture="environment" style="display:none;">
+        </div>
+        <div class="mt-2" style="border-top:1px solid var(--border);padding-top:0.75rem;">
+          <label for="manualQrInput" class="small"><strong>Or paste scanned QR URL / token:</strong></label>
+          <div class="flex-row mt-1">
+            <input id="manualQrInput" class="form-control" style="flex:1;" placeholder="https://food-spot.web.app/public-order.html?slug=...&qr=...">
+            <button id="manualQrGoBtn" type="button" class="btn btn-primary btn-sm">Open</button>
+          </div>
+        </div>
+      `);
+
+      document.getElementById("globalModalClose")?.addEventListener("click", stopScannerCamera, { once: true });
+      document.getElementById("globalModalBackdrop")?.addEventListener("click", (e) => {
+        if (e.target.id === "globalModalBackdrop") stopScannerCamera();
+      });
+      document.getElementById("manualQrGoBtn").addEventListener("click", () => {
+        handleScannedQrTarget(document.getElementById("manualQrInput").value, preselectedOrderId);
+      });
+      document.getElementById("qrFileCapture").addEventListener("change", async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          const img = new Image();
+          const url = URL.createObjectURL(file);
+          img.onload = async () => {
+            try {
+              const canvas = document.createElement("canvas");
+              canvas.width = img.width;
+              canvas.height = img.height;
+              const ctx = canvas.getContext("2d", { willReadFrequently: true });
+              ctx.drawImage(img, 0, 0);
+              let raw = null;
+              if ("BarcodeDetector" in window) {
+                try {
+                  const det = new window.BarcodeDetector({ formats: ["qr_code"] });
+                  const hits = await det.detect(canvas);
+                  if (hits?.[0]?.rawValue) raw = hits[0].rawValue;
+                } catch {}
+              }
+              if (!raw) {
+                const jsQrFn = await loadJsQrLibrary();
+                const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const code = jsQrFn(imgData.data, imgData.width, imgData.height);
+                raw = code?.data || null;
+              }
+              URL.revokeObjectURL(url);
+              if (raw) await handleScannedQrTarget(raw, preselectedOrderId);
+              else showToast("Could not detect a QR code in that photo. Try closer framing.", "error");
+            } catch (err) {
+              showToast(err.message || "QR photo decode failed.", "error");
+            }
+          };
+          img.src = url;
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+
+      const video = document.getElementById("qrScanVideo");
+      const statusEl = document.getElementById("qrScanStatus");
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error("Live camera stream unavailable; use Snap QR Photo below.");
+        }
+        scannerStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+        video.srcObject = scannerStream;
+        await video.play();
+        statusEl.textContent = "Point camera at the Table QR code...";
+
+        let detector = null;
+        if ("BarcodeDetector" in window) {
+          try { detector = new window.BarcodeDetector({ formats: ["qr_code"] }); } catch {}
+        }
+        const jsQrFn = detector ? null : await loadJsQrLibrary().catch(() => null);
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+        const tick = async () => {
+          if (!scannerStream) return;
+          if (video.readyState >= 2 && video.videoWidth > 0) {
+            try {
+              if (detector) {
+                const hits = await detector.detect(video);
+                if (hits && hits.length > 0 && hits[0].rawValue) {
+                  await handleScannedQrTarget(hits[0].rawValue, preselectedOrderId);
+                  return;
+                }
+              } else if (jsQrFn) {
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const code = jsQrFn(imgData.data, imgData.width, imgData.height);
+                if (code?.data) {
+                  await handleScannedQrTarget(code.data, preselectedOrderId);
+                  return;
+                }
+              }
+            } catch {}
+          }
+          scannerRaf = requestAnimationFrame(tick);
+        };
+        scannerRaf = requestAnimationFrame(tick);
+      } catch (err) {
+        statusEl.textContent = `Camera permission blocked or unavailable (${err.message}). Paste QR link below.`;
+      }
+    }
+
+    async function loadActivePreOrdersBanner() {
+      const bannerEl = document.getElementById("activePreOrdersBanner");
+      if (!bannerEl) return;
+      try {
+        pendingPreOrders = await api.get("/me/orders/claimable");
+        if (!pendingPreOrders.length) {
+          bannerEl.style.display = "none";
+          bannerEl.innerHTML = "";
+          return;
+        }
+        bannerEl.style.display = "block";
+        bannerEl.innerHTML = pendingPreOrders.map(o => `
+          <div class="card mb-1" style="border-left:5px solid var(--accent);background:#fff;">
+            <div class="flex-between">
+              <div>
+                <span class="badge badge-green">Pre-Paid En-Route Booking</span>
+                <h3 style="margin:0.35rem 0 0.15rem;">${escapeHtml(o.restaurantName)} — ${escapeHtml(o.orderNumber)}</h3>
+                <p class="small muted" style="margin:0;">Arrival Today (IST): <strong>${o.expectedArrivalAt ? formatTimeShort(o.expectedArrivalAt) : escapeHtml(o.expectedArrivalDisplay || "")}</strong> • ${(o.itemsSnapshot || []).map(i => `${i.quantity}× ${escapeHtml(i.itemName)}`).join(", ")}</p>
+              </div>
+              <div class="flex-row">
+                <button type="button" class="btn btn-primary scan-for-order-btn" data-id="${escapeHtml(o.id)}">📷 Reached Restaurant? Scan Table QR</button>
+                <a href="order-details.html?id=${encodeURIComponent(o.id)}" class="btn btn-sm btn-outline">Bill &amp; Status</a>
+              </div>
+            </div>
+          </div>
+        `).join("");
+
+        bannerEl.querySelectorAll(".scan-for-order-btn").forEach(btn => {
+          btn.addEventListener("click", () => openTableScannerModal(btn.dataset.id));
+        });
+      } catch {}
+    }
+
+    function bindHeroQuickLogin(session) {
+      const box = document.getElementById("heroQuickAuth");
+      if (!box) return;
+      if (session?.profile) {
+        const firstName = session.profile.fullName?.split(" ")[0] || "there";
+        const roles = session.profile.roles || [];
+        if (hasNonCustomerRole(session)) {
+          box.innerHTML = `
+            <span class="badge badge-amber">Business / Staff Account</span>
+            <span>Signed in as <strong>${escapeHtml(firstName)}</strong> (separate from Customer ordering).</span>
+            <a href="${resolveDashboardLink(roles)}" class="btn btn-sm btn-primary">Open My Portal &rarr;</a>
+          `;
+          return;
+        }
+        box.innerHTML = `
+          <span class="badge badge-green">Signed in</span>
+          <span>Welcome, <strong>${escapeHtml(firstName)}</strong>!</span>
+          <a href="restaurants.html" class="btn btn-sm btn-primary">Explore Menus</a>
+          <a href="orders.html" class="btn btn-sm btn-outline">My Orders &amp; Bills</a>
+          <button id="signedInScanBtn" type="button" class="btn btn-sm btn-accent">📷 Scan Table QR</button>
+        `;
+        document.getElementById("signedInScanBtn")?.addEventListener("click", () => openTableScannerModal());
+        loadActivePreOrdersBanner();
+        return;
+      }
+      document.getElementById("heroGoogleLoginBtn")?.addEventListener("click", async () => {
+        const btn = document.getElementById("heroGoogleLoginBtn");
+        btn.disabled = true;
+        try {
+          const s = await loginWithGoogle();
+          if (s) showToast("Signed in! You can start ordering right away.", "success");
+        } catch (err) {
+          showToast(mapAuthError(err), "error");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
+
+    document.getElementById("heroOpenScannerBtn")?.addEventListener("click", () => openTableScannerModal());
+    document.getElementById("openQrScannerBtn")?.addEventListener("click", () => openTableScannerModal());
+    document.getElementById("footerScannerBtn")?.addEventListener("click", () => openTableScannerModal());
+
+    initSessionObserver("home", { onReady: bindHeroQuickLogin });
 
     document.getElementById("heroSearchForm").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -122,105 +461,147 @@
 
     const DEFAULT_CUISINES = ["North Indian", "South Indian", "Italian", "Chinese", "Biryani", "Burgers", "Healthy", "Desserts"];
 
-    async function loadHomepage() {
+    function renderHomepageCuisinesAndRestaurants(cats, restaurants) {
       const cuisinesEl = document.getElementById("cuisinesGrid");
+      const restEl = document.getElementById("featuredRestaurantsGrid");
+      const itemsEl = document.getElementById("popularItemsGrid");
+
+      const cuisineList = cats && cats.length > 0 ? cats.map(c => c.name) : DEFAULT_CUISINES;
+      cuisinesEl.innerHTML = cuisineList.slice(0, 8).map(name => `
+        <a href="restaurants.html?cuisine=${encodeURIComponent(name)}" class="card" style="text-align:center;font-weight:700;color:var(--text);">
+          ${escapeHtml(name)}
+        </a>
+      `).join("");
+
+      if (!restaurants || restaurants.length === 0) {
+        renderEmpty(restEl, "No approved restaurants yet", "Restaurants appear here once registered and approved by an admin.",
+          `<a href="restaurant-registration.html" class="btn btn-primary mt-1">Register First Restaurant</a>`);
+        renderEmpty(itemsEl, "No dishes available yet", "Menu items from approved restaurants will be showcased here.");
+        return;
+      }
+
+      restEl.innerHTML = restaurants.map(({ restaurant, acceptingOrders }) => {
+        const img = imgWithFallback(restaurant.coverImageUrl, "restaurantCover");
+        return `
+          <article class="card restaurant-card">
+            <img class="restaurant-card-img" src="${escapeHtml(img.src)}" alt="${escapeHtml(restaurant.name)}" onerror="this.src='${escapeHtml(img.fallback)}'">
+            <div class="restaurant-card-body">
+              <div class="flex-between">
+                <h3 style="margin:0;font-size:1.1rem;">${escapeHtml(restaurant.name)}</h3>
+                <span class="badge ${acceptingOrders ? "badge-green" : "badge-gray"}">${acceptingOrders ? "Open" : "Closed"}</span>
+              </div>
+              <p class="small muted" style="margin:0;">${escapeHtml((restaurant.cuisineTypes || []).join(", "))}</p>
+              <p class="small muted" style="margin:0;">★ ${restaurant.rating || "New"} • ${restaurant.deliverySettings?.estimatedPreparationMinutes || 25} mins • ${escapeHtml(restaurant.priceTier || "$$")}</p>
+              <div class="mt-1">
+                <a href="restaurant-details.html?id=${encodeURIComponent(restaurant.id)}" class="btn btn-sm btn-primary">View Menu</a>
+              </div>
+            </div>
+          </article>`;
+      }).join("");
+    }
+
+    function renderPopularDishesSection(popularDishes) {
+      const itemsEl = document.getElementById("popularItemsGrid");
+      if (!popularDishes || popularDishes.length === 0) {
+        renderEmpty(itemsEl, "No dishes published yet", "Add menu items inside the Owner Dashboard.");
+        return;
+      }
+      itemsEl.innerHTML = popularDishes.slice(0, 6).map(({ restaurant, item }) => {
+        const img = imgWithFallback(item.imageUrl, "food");
+        return `
+          <article class="card restaurant-card">
+            <img class="restaurant-card-img" src="${escapeHtml(img.src)}" alt="${escapeHtml(item.name)}" onerror="this.src='${escapeHtml(img.fallback)}'">
+            <div class="restaurant-card-body">
+              <div class="flex-between">
+                <span class="veg-dot ${item.foodType === "NON_VEG" ? "non-veg" : ""}"></span>
+                <strong>${formatCurrency(item.price)}</strong>
+              </div>
+              <h3 style="margin:0;font-size:1.05rem;">${escapeHtml(item.name)}</h3>
+              <p class="small muted" style="margin:0;">${escapeHtml(restaurant.name)}</p>
+              <a href="restaurant-details.html?id=${encodeURIComponent(restaurant.id)}" class="btn btn-sm btn-secondary mt-1">Order Now</a>
+            </div>
+          </article>`;
+      }).join("");
+    }
+
+    function renderOffersSection(offers) {
+      const offersEl = document.getElementById("offersGrid");
+      if (!offers || offers.length === 0) {
+        renderEmpty(offersEl, "No active promo codes right now", "Restaurant owners can publish percentage or fixed coupons from their dashboard.");
+        return;
+      }
+      offersEl.innerHTML = offers.slice(0, 6).map(c => `
+        <article class="card">
+          <div class="flex-between">
+            <span class="badge badge-amber">${escapeHtml(c.code)}</span>
+            <strong>${c.discountType === "PERCENTAGE" ? `${c.discountValue}% OFF` : `${formatCurrency(c.discountValue)} OFF`}</strong>
+          </div>
+          <p class="small mt-1">${escapeHtml(c.description || "Valid on eligible orders")}</p>
+          <p class="small muted" style="margin:0;">Min order: ${formatCurrency(c.minimumOrder || 0)}</p>
+        </article>
+      `).join("");
+    }
+
+    async function loadHomepage() {
       const restEl = document.getElementById("featuredRestaurantsGrid");
       const itemsEl = document.getElementById("popularItemsGrid");
       const offersEl = document.getElementById("offersGrid");
 
-      renderLoading(restEl, "Loading featured restaurants...");
-      renderLoading(itemsEl, "Loading popular dishes...");
-      renderLoading(offersEl, "Loading active offers...");
+      const cachedHome = readSessionCache("home_bundle", 120_000);
+      if (cachedHome) {
+        renderHomepageCuisinesAndRestaurants(cachedHome.categories || [], cachedHome.restaurants || []);
+        if (cachedHome.restaurants?.length) renderPopularDishesSection(cachedHome.popularItems || []);
+        renderOffersSection(cachedHome.offers || []);
+      } else {
+        renderLoading(restEl, "Loading featured restaurants...");
+        renderLoading(itemsEl, "Loading popular dishes...");
+        renderLoading(offersEl, "Loading active offers...");
+      }
 
       try {
+        const cfgCache = readSessionCache("public_config", 300_000);
+        if (cfgCache?.homeBundleEndpoint) {
+          const bundle = await api.get("/public/home").catch(() => null);
+          if (bundle && Array.isArray(bundle.restaurants)) {
+            renderHomepageCuisinesAndRestaurants(bundle.categories || [], bundle.restaurants);
+            if (bundle.restaurants.length) renderPopularDishesSection(bundle.popularItems || []);
+            renderOffersSection(bundle.offers || []);
+            writeSessionCache("home_bundle", bundle);
+            return;
+          }
+        } else {
+          api.get("/public/config").catch(() => null);
+        }
+
         const [cats, discovery, offers] = await Promise.all([
           api.get("/public/categories").catch(() => []),
           api.get("/restaurants?sortBy=popularity&size=6"),
           api.get("/public/offers").catch(() => [])
         ]);
 
-        const cuisineList = cats && cats.length > 0 ? cats.map(c => c.name) : DEFAULT_CUISINES;
-        cuisinesEl.innerHTML = cuisineList.slice(0, 8).map(name => `
-          <a href="restaurants.html?cuisine=${encodeURIComponent(name)}" class="card" style="text-align:center;font-weight:700;color:var(--text);">
-            ${escapeHtml(name)}
-          </a>
-        `).join("");
-
         const restaurants = discovery?.items || [];
-        if (restaurants.length === 0) {
-          renderEmpty(restEl, "No approved restaurants yet", "Restaurants appear here once registered and approved by an admin.",
-            `<a href="restaurant-registration.html" class="btn btn-primary mt-1">Register First Restaurant</a>`);
-          renderEmpty(itemsEl, "No dishes available yet", "Menu items from approved restaurants will be showcased here.");
-        } else {
-          restEl.innerHTML = restaurants.map(({ restaurant, acceptingOrders }) => {
-            const img = imgWithFallback(restaurant.coverImageUrl, "restaurantCover");
-            return `
-              <article class="card restaurant-card">
-                <img class="restaurant-card-img" src="${escapeHtml(img.src)}" alt="${escapeHtml(restaurant.name)}" onerror="this.src='${escapeHtml(img.fallback)}'">
-                <div class="restaurant-card-body">
-                  <div class="flex-between">
-                    <h3 style="margin:0;font-size:1.1rem;">${escapeHtml(restaurant.name)}</h3>
-                    <span class="badge ${acceptingOrders ? "badge-green" : "badge-gray"}">${acceptingOrders ? "Open" : "Closed"}</span>
-                  </div>
-                  <p class="small muted" style="margin:0;">${escapeHtml((restaurant.cuisineTypes || []).join(", "))}</p>
-                  <p class="small muted" style="margin:0;">★ ${restaurant.rating || "New"} • ${restaurant.deliverySettings?.estimatedPreparationMinutes || 25} mins • ${escapeHtml(restaurant.priceTier || "$$")}</p>
-                  <div class="mt-1">
-                    <a href="restaurant-details.html?id=${encodeURIComponent(restaurant.id)}" class="btn btn-sm btn-primary">View Menu</a>
-                  </div>
-                </div>
-              </article>`;
-          }).join("");
+        renderHomepageCuisinesAndRestaurants(cats, restaurants);
+        renderOffersSection(offers);
 
-          // Load popular items from top restaurants
+        let popularDishes = [];
+        if (restaurants.length > 0) {
           const menuResults = await Promise.all(
             restaurants.slice(0, 3).map(x => api.get(`/restaurants/${x.restaurant.id}/menu`).then(m => ({ restaurant: x.restaurant, items: m.items || [] })).catch(() => null))
           );
-          const popularDishes = [];
           menuResults.filter(Boolean).forEach(({ restaurant, items }) => {
             items.filter(i => i.availability === "AVAILABLE").slice(0, 2).forEach(item => {
               popularDishes.push({ restaurant, item });
             });
           });
-          if (popularDishes.length === 0) {
-            renderEmpty(itemsEl, "No dishes published yet", "Add menu items inside the Owner Dashboard.");
-          } else {
-            itemsEl.innerHTML = popularDishes.slice(0, 6).map(({ restaurant, item }) => {
-              const img = imgWithFallback(item.imageUrl, "food");
-              return `
-                <article class="card restaurant-card">
-                  <img class="restaurant-card-img" src="${escapeHtml(img.src)}" alt="${escapeHtml(item.name)}" onerror="this.src='${escapeHtml(img.fallback)}'">
-                  <div class="restaurant-card-body">
-                    <div class="flex-between">
-                      <span class="veg-dot ${item.foodType === "NON_VEG" ? "non-veg" : ""}"></span>
-                      <strong>${formatCurrency(item.price)}</strong>
-                    </div>
-                    <h3 style="margin:0;font-size:1.05rem;">${escapeHtml(item.name)}</h3>
-                    <p class="small muted" style="margin:0;">${escapeHtml(restaurant.name)}</p>
-                    <a href="restaurant-details.html?id=${encodeURIComponent(restaurant.id)}" class="btn btn-sm btn-secondary mt-1">Order Now</a>
-                  </div>
-                </article>`;
-            }).join("");
-          }
+          renderPopularDishesSection(popularDishes);
         }
-
-        if (!offers || offers.length === 0) {
-          renderEmpty(offersEl, "No active promo codes right now", "Restaurant owners can publish percentage or fixed coupons from their dashboard.");
-        } else {
-          offersEl.innerHTML = offers.slice(0, 6).map(c => `
-            <article class="card">
-              <div class="flex-between">
-                <span class="badge badge-amber">${escapeHtml(c.code)}</span>
-                <strong>${c.discountType === "PERCENTAGE" ? `${c.discountValue}% OFF` : `${formatCurrency(c.discountValue)} OFF`}</strong>
-              </div>
-              <p class="small mt-1">${escapeHtml(c.description || "Valid on eligible orders")}</p>
-              <p class="small muted" style="margin:0;">Min order: ${formatCurrency(c.minimumOrder || 0)}</p>
-            </article>
-          `).join("");
-        }
+        writeSessionCache("home_bundle", { categories: cats, restaurants, popularItems: popularDishes, offers });
       } catch (err) {
-        renderError(restEl, err.message, loadHomepage);
-        renderEmpty(itemsEl, "Unavailable", "Start the FoodSpot Spring Boot backend to load live dishes.");
-        renderEmpty(offersEl, "Unavailable", "");
+        if (!cachedHome) {
+          renderError(restEl, err.message, loadHomepage);
+          renderEmpty(itemsEl, "Unavailable", "Start the FoodSpot Spring Boot backend to load live dishes.");
+          renderEmpty(offersEl, "Unavailable", "");
+        }
       }
     }
 

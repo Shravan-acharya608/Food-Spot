@@ -73,7 +73,7 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
         }
 
         try {
-            FirebaseToken decoded = firebaseAuth.verifyIdToken(token, true);
+            FirebaseToken decoded = firebaseAuth.verifyIdToken(token, false);
             UserProfile profile = loadOrProvisionUser(decoded);
             if (profile.getAccountStatus() != AccountStatus.ACTIVE) {
                 writeError(response, HttpServletResponse.SC_FORBIDDEN, "ACCOUNT_INACTIVE",
@@ -143,10 +143,11 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
             profile.setProfileImageUrl(decoded.getPicture());
             changed = true;
         }
-        if (shouldProvisionAdmin(decoded) && !profile.getRoles().contains(UserRole.PLATFORM_ADMIN)) {
-            profile.getRoles().add(UserRole.PLATFORM_ADMIN);
+        if (shouldProvisionAdmin(decoded)
+                && (!profile.getRoles().contains(UserRole.PLATFORM_ADMIN) || profile.getRoles().size() > 1)) {
+            profile.setRoles(new java.util.ArrayList<>(java.util.List.of(UserRole.PLATFORM_ADMIN)));
             changed = true;
-            log.info("Provisioned initial PLATFORM_ADMIN role for verified user {}", uid);
+            log.info("Provisioned exclusive PLATFORM_ADMIN role for verified user {}", uid);
         }
 
         if (changed || profile.getCreatedAt() == now) {
