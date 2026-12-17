@@ -76,8 +76,11 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
             FirebaseToken decoded = firebaseAuth.verifyIdToken(token, false);
             UserProfile profile = loadOrProvisionUser(decoded);
             if (profile.getAccountStatus() != AccountStatus.ACTIVE) {
+                String reasonNote = (profile.getSuspensionReason() != null && !profile.getSuspensionReason().isBlank())
+                        ? " Reason: " + profile.getSuspensionReason()
+                        : "";
                 writeError(response, HttpServletResponse.SC_FORBIDDEN, "ACCOUNT_INACTIVE",
-                        "Your account is currently " + profile.getAccountStatus().name().toLowerCase() + ".");
+                        "Your account is currently " + profile.getAccountStatus().name().toLowerCase() + "." + reasonNote);
                 return;
             }
 

@@ -798,4 +798,76 @@ class OrderAndPaymentServiceTest {
         assertEquals(15, created.getEstimatedPreparationTimeMinutes());
         assertEquals(futureArrival - 15 * 60_000L, created.getScheduledPrepStartAt());
     }
+
+    @Test
+    void supportsZeroMinuteReadyToServeDishesAndOwnerRefundedOrderHistory() {
+        AppProperties props = new AppProperties();
+        props.setTaxRatePercent(5.0);
+        props.setRazorpayKeyId("rzp_test_z");
+        props.setRazorpayKeySecret("rzp_sec_z");
+        CartService cartService = new CartService(cartRepository, menuRepository, restaurantService, props);
+        OrderService orderService = new OrderService(
+                orderRepository, cartRepository, menuRepository, userRepository,
+                restaurantService, cartService, couponService, qrService,
+                inventoryService, deliveryService, notificationService, permissionGuard, auditService, props,
+                preparationSchedulerService, kitchenAssistantService, reservationRepository, scheduleRepository);
+
+        AuthenticatedUser cust = makeCustomer("cust_z");
+        Cart header = new Cart();
+        header.setUid("cust_z");
+        header.setRestaurantId("rest_z");
+
+        CartItem ci = new CartItem();
+        ci.setId("ci_z");
+        ci.setMenuItemId("item_snack");
+        ci.setMenuItemName("Packaged Lassi");
+        ci.setQuantity(1);
+
+        Restaurant rest = new Restaurant();
+        rest.setId("rest_z");
+        rest.setOwnerUid("owner_z");
+        rest.setName("Quick Snacks");
+        rest.setApprovalStatus(RestaurantApprovalStatus.APPROVED);
+        rest.setActive(true);
+        rest.getDeliverySettings().setEstimatedPreparationMinutes(30);
+
+        MenuItem snack = new MenuItem();
+        snack.setId("item_snack");
+        snack.setName("Packaged Lassi");
+        snack.setPrice(40.0);
+        snack.setPreparationTimeMinutes(0);
+        snack.setFoodType(FoodType.VEG);
+        snack.setAvailability(MenuItemAvailability.AVAILABLE);
+
+        when(cartRepository.findCartHeader("cust_z")).thenReturn(Optional.of(header));
+        when(cartRepository.findCartItems("cust_z")).thenReturn(List.of(ci));
+        when(restaurantService.getPublicById("rest_z")).thenReturn(rest);
+        when(restaurantService.isAcceptingOrdersNow(rest)).thenReturn(true);
+        when(menuRepository.findItemById("rest_z", "item_snack")).thenReturn(Optional.of(snack));
+        when(couponService.validateAndComputeDiscount("rest_z", null, "cust_z", 40.0))
+                .thenReturn(new CouponService.CouponValidationResult(null, 0.0));
+        when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        OrderCreateRequest req = new OrderCreateRequest();
+        req.setOrderType(OrderType.TAKEAWAY);
+        req.setPaymentMethod(PaymentMethod.ONLINE_RAZORPAY);
+
+        Order created = orderService.placeOrder(cust, req);
+        assertEquals(0, created.getEstimatedPreparationTimeMinutes());
+        assertEquals(0, created.getItemsSnapshot().get(0).getPreparationTimeMinutes());
+
+        // Refunded cancelled orders remain visible in owner restaurant order list
+        created.setStatus(OrderStatus.CANCELLED);
+        created.setPaymentStatus(PaymentStatus.REFUNDED);
+        UserProfile ownerProf = new UserProfile();
+        ownerProf.setUid("owner_z");
+        ownerProf.setRoles(List.of(UserRole.RESTAURANT_OWNER));
+        AuthenticatedUser owner = new AuthenticatedUser(ownerProf, true);
+        when(permissionGuard.hasRestaurantAccess(owner, "rest_z", StaffPermission.MANAGE_ORDERS)).thenReturn(true);
+        when(orderRepository.findByRestaurantId("rest_z")).thenReturn(List.of(created));
+
+        List<Order> visible = orderService.listRestaurantOrders(owner, "rest_z");
+        assertEquals(1, visible.size());
+        assertEquals(PaymentStatus.REFUNDED, visible.get(0).getPaymentStatus());
+    }
 }

@@ -46,6 +46,14 @@ public class UserRepository {
         return user;
     }
 
+    public void deleteByUid(String uid) {
+        if (uid == null || uid.isBlank()) {
+            return;
+        }
+        support.deleteDoc(COLLECTION, uid);
+        uidCache.remove(uid);
+    }
+
     public List<UserProfile> findAll() {
         return support.getAll(COLLECTION, UserProfile.class);
     }

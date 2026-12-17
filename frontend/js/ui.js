@@ -192,11 +192,11 @@ export function renderHeader(sessionState = null, activePage = "") {
       <summary title="Restaurant Owner, Kitchen Staff &amp; App Admin Portals">Restaurant / Admin ▾</summary>
       <div class="corner-menu-panel" role="menu">
         <div class="corner-menu-title">Restaurant &amp; Kitchen</div>
-        <a href="login.html?portal=restaurant">Restaurant Owner Login</a>
-        <a href="restaurant-registration.html">Register Restaurant / Stall</a>
-        <a href="login.html?portal=kitchen">Kitchen Staff Display</a>
+        <a href="login.html?portal=restaurant">🏪 Restaurant Owner Login</a>
+        <a href="restaurant-registration.html">➕ Register Restaurant / Stall</a>
+        <a href="login.html?portal=kitchen">🍳 Kitchen Staff Display</a>
         <div class="corner-menu-title" style="border-top:1px solid var(--border);margin-top:0.2rem;padding-top:0.45rem;">Administration</div>
-        <a href="login.html?portal=admin">App Admin Console</a>
+        <a href="login.html?portal=admin">🛡️ App Admin Console</a>
       </div>
     </details>` : "";
 

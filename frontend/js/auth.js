@@ -124,11 +124,14 @@ export function initSessionObserver(activePage = "", options = {}) {
       }
     } catch (err) {
       if (err.errorCode === "ACCOUNT_INACTIVE") {
-        clearFoodSpotCaches();
+        await signOutCurrentUserOnly();
         renderHeader(null, activePage);
-        showToast(err.message || "Your account is inactive.", "error");
-        await signOut(auth);
-        if (!servedFromCache && typeof options.onReady === "function") {
+        showToast(err.message || "Your account is currently suspended.", "error");
+        if (options.requireAuth || (options.allowedRoles && options.allowedRoles.length > 0)) {
+          window.location.href = "login.html?suspended=1";
+          return;
+        }
+        if (typeof options.onReady === "function") {
           options.onReady(null);
         }
         return;
@@ -227,7 +230,14 @@ export async function loginWithEmail(email, password) {
   if (!auth) throw new Error("Firebase client authentication is not configured");
   clearFoodSpotCaches();
   await signInWithEmailAndPassword(auth, email, password);
-  return api.get("/me");
+  try {
+    return await api.get("/me");
+  } catch (err) {
+    if (err?.errorCode === "ACCOUNT_INACTIVE" || err?.status === 403 || err?.status === 401) {
+      await signOutCurrentUserOnly();
+    }
+    throw err;
+  }
 }
 
 export async function loginWithGoogle(roleChoice = null) {
@@ -250,7 +260,14 @@ export async function loginWithGoogle(roleChoice = null) {
     }
   }
   clearFoodSpotCaches();
-  return api.get("/me");
+  try {
+    return await api.get("/me");
+  } catch (err) {
+    if (err?.errorCode === "ACCOUNT_INACTIVE" || err?.status === 403 || err?.status === 401) {
+      await signOutCurrentUserOnly();
+    }
+    throw err;
+  }
 }
 
 export async function requestPasswordReset(email) {
@@ -283,6 +300,7 @@ export function mapAuthError(err) {
   if (code === "auth/email-already-in-use") return "An account with this email already exists.";
   if (code === "auth/wrong-password" || code === "auth/invalid-credential") return "Invalid email or password.";
   if (code === "auth/user-not-found") return "No account found for this email.";
+  if (code === "auth/user-disabled") return "This account has been suspended by a FoodSpot administrator.";
   if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") return "Google sign-in was cancelled.";
   if (code === "auth/account-exists-with-different-credential") {
     return "An account already exists with the same email using another sign-in method. Sign in with that method first.";

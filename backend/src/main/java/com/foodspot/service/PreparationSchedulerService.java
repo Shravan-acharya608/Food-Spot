@@ -40,7 +40,7 @@ public class PreparationSchedulerService {
 
         for (OrderItemSnapshot snap : items) {
             int qty = Math.max(1, snap.getQuantity());
-            int unitPrep = snap.getPreparationTimeMinutes() > 0 ? snap.getPreparationTimeMinutes() : fallbackPrep;
+            int unitPrep = Math.max(0, snap.getPreparationTimeMinutes());
             // Cap expansion per item line to keep LPT fast even on very large orders
             int expandedCount = Math.min(qty, 60);
             int extraBatches = qty > 60 ? (int) Math.ceil((qty - 60) / (double) capacity) : 0;
@@ -91,7 +91,7 @@ public class PreparationSchedulerService {
                 targetWindowStart, targetWindowEnd, baseMakespanMinutes, nowMs);
 
         int cookAdjustmentMinutes = kitchenBusyExtra + Math.max(0, order.getDelayMinutes());
-        int totalEstimatedMinutes = Math.max(1, baseMakespanMinutes + workloadDelayMinutes + cookAdjustmentMinutes);
+        int totalEstimatedMinutes = Math.max(0, baseMakespanMinutes + workloadDelayMinutes + cookAdjustmentMinutes);
 
         long scheduledPrepStartAt;
         long estimatedReadyAt;
@@ -123,7 +123,7 @@ public class PreparationSchedulerService {
             List<AssignedUnit> units = byItemKey.getOrDefault(key, List.of());
             int minStation = units.stream().mapToInt(u -> u.stationNumber).min().orElse(1);
             int maxSpan = units.stream().mapToInt(u -> u.finishOffset).max().orElse(snap.getPreparationTimeMinutes());
-            int unitPrep = snap.getPreparationTimeMinutes() > 0 ? snap.getPreparationTimeMinutes() : fallbackPrep;
+            int unitPrep = Math.max(0, snap.getPreparationTimeMinutes());
             int minFinishFromEnd = baseMakespanMinutes - maxSpan;
 
             long plannedFinishAt = estimatedReadyAt - (minFinishFromEnd * 60_000L);

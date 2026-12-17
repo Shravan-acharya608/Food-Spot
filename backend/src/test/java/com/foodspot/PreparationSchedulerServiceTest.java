@@ -124,4 +124,28 @@ class PreparationSchedulerServiceTest {
         assertEquals(arrival, sched.getEstimatedReadyAt());
         assertEquals(arrival - sched.getTotalEstimatedMinutes() * 60_000L, sched.getScheduledPrepStartAt());
     }
+
+    @Test
+    void supportsZeroMinuteReadyToServeDishes() {
+        when(scheduleRepository.findByOrderId(any())).thenReturn(Optional.empty());
+        when(scheduleRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(orderRepository.findByRestaurantId("rest_1")).thenReturn(List.of());
+
+        PreparationSchedulerService scheduler = new PreparationSchedulerService(scheduleRepository, orderRepository);
+        Restaurant rest = new Restaurant();
+        rest.setId("rest_1");
+        rest.setKitchenConcurrentCapacity(3);
+
+        Order readyOrder = new Order();
+        readyOrder.setId("ord_zero");
+        readyOrder.setOrderNumber("FS-ZERO-1");
+        readyOrder.setRestaurantId("rest_1");
+        readyOrder.setItemsSnapshot(List.of(snap("i_water", "Bottled Water", 2, 0)));
+
+        long now = 1_700_000_000_000L;
+        PreparationSchedule sched = scheduler.scheduleOrder(rest, readyOrder, now);
+        assertEquals(0, sched.getBaseMakespanMinutes());
+        assertEquals(0, sched.getTotalEstimatedMinutes());
+        assertEquals(0, readyOrder.getEstimatedPreparationTimeMinutes());
+    }
 }

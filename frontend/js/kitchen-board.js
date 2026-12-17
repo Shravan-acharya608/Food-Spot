@@ -111,6 +111,13 @@ export function mountKitchenBoard({
   const voiceRateSel = containerEl.querySelector("#kbVoiceRateSel");
   const voiceChimeChk = containerEl.querySelector("#kbVoiceChimeChk");
 
+  voice.onSpokenCallback = (announcementId) => {
+    if (!announcementId || String(announcementId).startsWith("compat_") || String(announcementId).startsWith("manual_")) {
+      return;
+    }
+    api.post(`/restaurant/kitchen/announcements/${encodeURIComponent(announcementId)}/acknowledge`, {}).catch(() => {});
+  };
+
   voiceRateSel.value = String(voice.prefs.rate || 0.98);
   voiceChimeChk.checked = voice.prefs.chime !== false;
 
@@ -265,7 +272,7 @@ export function mountKitchenBoard({
             ? `<strong>Table ${escapeHtml(o.tableReference)}</strong>`
             : `<span class="badge badge-amber">${escapeHtml(hasPreOrder ? "En-Route Pre-Order" : (o.orderType || "ORDER").replaceAll("_", " "))}</span>`;
           const itemsSummary = (o.itemsSnapshot || [])
-            .map(i => `<div><strong>${i.quantity}×</strong> ${escapeHtml(i.itemName)} <span class="muted">(${i.preparationTimeMinutes || 15}m)</span></div>`).join("");
+            .map(i => `<div><strong>${i.quantity}×</strong> ${escapeHtml(i.itemName)} <span class="muted">(${i.preparationTimeMinutes ?? 15}m)</span></div>`).join("");
           const prepStartText = formatTimeShort(resolvedStartMs);
           const readyTargetText = resolvedReadyMs ? formatTimeShort(resolvedReadyMs) : "ASAP";
           const arrivalText = hasPreOrder
@@ -323,7 +330,7 @@ export function mountKitchenBoard({
           <ul style="margin:0.4rem 0 0;padding-left:1.1rem;">
             ${(o.itemsSnapshot || []).map(i => `
               <li class="small" style="margin-bottom:0.25rem;">
-                <strong>${i.quantity}× ${escapeHtml(i.itemName)}</strong> (${i.preparationTimeMinutes || 15}m)
+                <strong>${i.quantity}× ${escapeHtml(i.itemName)}</strong> (${i.preparationTimeMinutes ?? 15}m)
                 ${i.spiceLevel ? `<span class="badge badge-red">${escapeHtml(i.spiceLevel)}</span>` : ""}
                 ${(i.customizationsSummary || []).length ? `<div class="muted">${escapeHtml(i.customizationsSummary.join(", "))}</div>` : ""}
                 ${i.instructions ? `<div class="muted">Note: ${escapeHtml(i.instructions)}</div>` : ""}
@@ -377,12 +384,12 @@ export function mountKitchenBoard({
 
   function resolveOrderPrepMinutes(o) {
     const itemPreps = (o?.itemsSnapshot || [])
-      .map(i => Number(i.preparationTimeMinutes || 0))
-      .filter(m => m > 0);
+      .map(i => Number(i.preparationTimeMinutes ?? -1))
+      .filter(m => m >= 0);
     if (itemPreps.length > 0) {
       return Math.max(...itemPreps);
     }
-    return Math.max(5, Number(o?.estimatedPreparationTimeMinutes || 15));
+    return Math.max(0, Number(o?.estimatedPreparationTimeMinutes ?? 15));
   }
 
   function parseLegacyReadyTargetMs(o, prepMins) {
@@ -454,7 +461,7 @@ export function mountKitchenBoard({
       const readyStr = formatTimeShort(timing.readyMs) || o.expectedArrivalDisplay || o.pickupTime || "ASAP";
       for (const item of (o.itemsSnapshot || [])) {
         const name = (item.itemName || "Dish").trim();
-        const dishPrep = Math.max(5, Number(item.preparationTimeMinutes || timing.prepMins));
+        const dishPrep = Math.max(0, Number(item.preparationTimeMinutes ?? timing.prepMins));
         const dishStart = timing.scheduledPre
           ? Math.max(timing.createdMs, timing.readyMs - (dishPrep + busyExtraMins) * 60_000)
           : timing.createdMs;
@@ -503,7 +510,7 @@ export function mountKitchenBoard({
     for (const o of activeOrders) {
       const timing = computeCompatOrderTimings(o, busyExtraMins, now);
       const tasks = (o.itemsSnapshot || []).map((it, idx) => {
-        const dishCookMins = Math.max(5, Number(it.preparationTimeMinutes || timing.prepMins));
+        const dishCookMins = Math.max(0, Number(it.preparationTimeMinutes ?? timing.prepMins));
         const taskStart = timing.scheduledPre
           ? Math.max(timing.createdMs, timing.readyMs - (dishCookMins + busyExtraMins) * 60_000)
           : timing.createdMs;
@@ -534,7 +541,7 @@ export function mountKitchenBoard({
       for (const it of items) {
         const dishName = String(it.itemName || "Dish").trim();
         const dishKey = dishName.toLowerCase();
-        const dishCookMins = Math.max(5, Number(it.preparationTimeMinutes || timing.prepMins));
+        const dishCookMins = Math.max(0, Number(it.preparationTimeMinutes ?? timing.prepMins));
         const dishPrepStart = timing.scheduledPre
           ? Math.max(timing.createdMs, timing.readyMs - (dishCookMins + busyExtraMins) * 60_000)
           : timing.createdMs;
@@ -644,7 +651,7 @@ export function mountKitchenBoard({
       } else if (unbatchedItems.length > 0 || items.length === 0) {
         const phrase = unbatchedItems.map(i => `${i.quantity} ${i.itemName}`).join(", ") || itemPhrase || "order";
         announcements.push({
-          id: `compat_ord_${o.id}_${o.status}`,
+          id: `compat_ord_${o.id}`,
           orderId: o.id,
           tableReference: o.tableReference || "",
           type: "NEW_ORDER",

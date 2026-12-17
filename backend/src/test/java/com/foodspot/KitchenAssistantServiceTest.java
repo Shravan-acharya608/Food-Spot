@@ -89,6 +89,23 @@ class KitchenAssistantServiceTest {
         assertNotNull(walkMsg);
         assertTrue(walkMsg.getMessage().contains("New order! Prepare 1 Chicken Biryani and 1 Fried Rice for Table Number 4."));
 
+        // Immediate/late advance order announced via NEW_ORDER must NEVER be duplicated as PREP_START_DUE
+        Order dueAdvImmediate = new Order();
+        dueAdvImmediate.setId("ord_adv_now");
+        dueAdvImmediate.setOrderNumber("FS-101B");
+        dueAdvImmediate.setRestaurantId("rest_1");
+        dueAdvImmediate.setAdvanceOrder(true);
+        dueAdvImmediate.setStatus(OrderStatus.PLACED);
+        dueAdvImmediate.setPaymentStatus(PaymentStatus.SUCCESS);
+        dueAdvImmediate.setScheduledPrepStartAt(System.currentTimeMillis() - 10_000L);
+        dueAdvImmediate.setEstimatedReadyAt(System.currentTimeMillis() + 10 * 60_000L);
+        dueAdvImmediate.setEstimatedPreparationTimeMinutes(0);
+        dueAdvImmediate.setItemsSnapshot(List.of(snap("i_tea", "Masala Tea", 1, 0)));
+        KitchenAnnouncement immMsg = assistant.announceNewOrder(dueAdvImmediate, new Restaurant());
+        assertNotNull(immMsg);
+        assertEquals("NEW_ORDER", immMsg.getType());
+        assertTrue(immMsg.getMessage().contains("0 mins prep"));
+
         // Due paid advance order announcement
         Order adv = new Order();
         adv.setId("ord_adv");
@@ -102,7 +119,7 @@ class KitchenAssistantServiceTest {
         adv.setExpectedArrivalAt(System.currentTimeMillis() + 29 * 60_000L);
         adv.setItemsSnapshot(List.of(snap("i1", "Chicken Biryani", 1, 20)));
 
-        when(orderRepository.findByRestaurantId("rest_1")).thenReturn(List.of(unpaid, adv));
+        when(orderRepository.findByRestaurantId("rest_1")).thenReturn(List.of(unpaid, dueAdvImmediate, adv));
         when(restaurantRepository.findById("rest_1")).thenReturn(Optional.empty());
 
         List<KitchenAnnouncement> due = assistant.evaluateDueAdvanceOrders("rest_1");

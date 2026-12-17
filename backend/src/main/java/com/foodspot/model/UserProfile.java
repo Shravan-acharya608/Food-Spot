@@ -13,6 +13,7 @@ public class UserProfile {
     private String profileImageUrl;
     private List<UserRole> roles = new ArrayList<>();
     private AccountStatus accountStatus = AccountStatus.ACTIVE;
+    private String suspensionReason;
     private List<String> authProviders = new ArrayList<>();
     private boolean emailVerified;
     private boolean phoneVerified;
@@ -39,6 +40,8 @@ public class UserProfile {
     public void setRoles(List<UserRole> roles) { this.roles = roles != null ? roles : new ArrayList<>(); }
     public AccountStatus getAccountStatus() { return accountStatus; }
     public void setAccountStatus(AccountStatus accountStatus) { this.accountStatus = accountStatus != null ? accountStatus : AccountStatus.ACTIVE; }
+    public String getSuspensionReason() { return suspensionReason; }
+    public void setSuspensionReason(String suspensionReason) { this.suspensionReason = suspensionReason; }
     public List<String> getAuthProviders() { return authProviders; }
     public void setAuthProviders(List<String> authProviders) { this.authProviders = authProviders != null ? authProviders : new ArrayList<>(); }
     public boolean isEmailVerified() { return emailVerified; }

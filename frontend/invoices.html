@@ -32,7 +32,7 @@
     import { initSessionObserver } from "./js/auth.js";
     import { api, triggerAuthenticatedDownload } from "./js/api.js";
     import { loadManagedRestaurants } from "./js/owner-context.js";
-    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, formatCurrency, formatDate, renderLoading, renderEmpty } from "./js/ui.js";
+    import { OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, formatCurrency, formatDate, renderLoading, renderEmpty, showToast } from "./js/ui.js";
 
     renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "invoices.html");
 
@@ -98,7 +98,7 @@
         renderEmpty(payBox, "No payment records yet");
       } else {
         payBox.innerHTML = `<div class="table-wrap"><table class="data-table">
-          <thead><tr><th>Payment ID</th><th>Order ID</th><th>Gateway</th><th>Total Paid</th><th>Owner Share</th><th>Settlement</th><th>Status</th><th>Date</th></tr></thead>
+          <thead><tr><th>Payment ID</th><th>Order ID</th><th>Gateway</th><th>Total Paid</th><th>Owner Share</th><th>Settlement</th><th>Status</th><th>Date</th><th>Action</th></tr></thead>
           <tbody>${payments.map(p => `
             <tr>
               <td class="small">${escapeHtml(p.id)}</td>
@@ -107,10 +107,24 @@
               <td><strong>${formatCurrency(p.amount)}</strong></td>
               <td><strong>${formatCurrency(p.ownerShareAmount || p.amount)}</strong></td>
               <td class="small">${p.settledToAccountId ? `<span class="badge badge-green">Direct ${escapeHtml(p.settledToAccountId)}</span>` : `<span class="badge badge-gray">Platform</span>`}</td>
-              <td><span class="badge ${p.status === "SUCCESS" ? "badge-green" : "badge-amber"}">${escapeHtml(p.status)}</span></td>
+              <td><span class="badge ${p.status === "SUCCESS" ? "badge-green" : (p.status === "REFUNDED" ? "badge-gray" : "badge-amber")}">${escapeHtml(p.status)}</span></td>
               <td class="small">${formatDate(p.createdAt)}</td>
+              <td>${p.status === "SUCCESS" || p.status === "PARTIALLY_REFUNDED" ? `<button class="btn btn-sm btn-danger owner-inv-ref" data-id="${escapeHtml(p.id)}" data-amt="${p.amount}">Refund</button>` : "—"}</td>
             </tr>`).join("")}</tbody>
         </table></div>`;
+        payBox.querySelectorAll(".owner-inv-ref").forEach(btn => {
+          btn.addEventListener("click", async () => {
+            const reason = prompt("Reason for customer refund:", "Cancelled order refund");
+            if (!reason || !reason.trim()) return;
+            try {
+              await api.post("/refunds", { paymentId: btn.dataset.id, amount: Number(btn.dataset.amt), reason: reason.trim() });
+              showToast("Customer refund processed via gateway", "success");
+              loadInvoices(restaurant);
+            } catch (err) {
+              showToast(err.message || "Refund failed", "error");
+            }
+          });
+        });
       }
     }
 

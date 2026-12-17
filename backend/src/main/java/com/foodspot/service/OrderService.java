@@ -158,7 +158,7 @@ public class OrderService {
         // Recalculate every single line item from authoritative Firestore menu
         List<OrderItemSnapshot> snapshots = new ArrayList<>();
         double subtotal = 0.0;
-        int maxDishPrep = 0;
+        int maxDishPrep = -1;
 
         for (CartItem ci : cartItems) {
             MenuItem liveItem = menuRepository.findItemById(restaurant.getId(), ci.getMenuItemId())
@@ -170,7 +170,7 @@ public class OrderService {
             double unitPrice = cartService.calculateUnitPrice(liveItem, ci.getSelectedCustomizationIds(), ci.getSelectedAddOnIds());
             double lineTotal = MoneyUtils.round(unitPrice * ci.getQuantity());
             subtotal += lineTotal;
-            int itemPrep = liveItem.getPreparationTimeMinutes() > 0 ? liveItem.getPreparationTimeMinutes() : 15;
+            int itemPrep = Math.max(0, liveItem.getPreparationTimeMinutes());
             maxDishPrep = Math.max(maxDishPrep, itemPrep);
 
             OrderItemSnapshot snap = new OrderItemSnapshot();
@@ -190,9 +190,9 @@ public class OrderService {
         }
 
         subtotal = MoneyUtils.round(subtotal);
-        int maxPrep = maxDishPrep > 0
+        int maxPrep = maxDishPrep >= 0
                 ? maxDishPrep
-                : Math.max(5, restaurant.getDeliverySettings().getEstimatedPreparationMinutes());
+                : Math.max(0, restaurant.getDeliverySettings().getEstimatedPreparationMinutes());
         if (req.getOrderType() == OrderType.DELIVERY && subtotal < restaurant.getDeliverySettings().getMinimumOrder()) {
             throw new BadRequestException("MIN_ORDER_NOT_MET",
                     "Minimum delivery order is INR " + MoneyUtils.round(restaurant.getDeliverySettings().getMinimumOrder()));
@@ -358,7 +358,7 @@ public class OrderService {
 
         List<OrderItemSnapshot> snapshots = new ArrayList<>();
         double subtotal = 0.0;
-        int maxDishPrep = 0;
+        int maxDishPrep = -1;
 
         for (GuestTableOrderRequest.ItemLine line : req.getItems()) {
             MenuItem liveItem = menuRepository.findItemById(restaurant.getId(), line.getMenuItemId())
@@ -369,7 +369,7 @@ public class OrderService {
             double unitPrice = cartService.calculateUnitPrice(liveItem, line.getSelectedCustomizationIds(), line.getSelectedAddOnIds());
             double lineTotal = MoneyUtils.round(unitPrice * line.getQuantity());
             subtotal += lineTotal;
-            int itemPrep = liveItem.getPreparationTimeMinutes() > 0 ? liveItem.getPreparationTimeMinutes() : 15;
+            int itemPrep = Math.max(0, liveItem.getPreparationTimeMinutes());
             maxDishPrep = Math.max(maxDishPrep, itemPrep);
 
             OrderItemSnapshot snap = new OrderItemSnapshot();
@@ -389,9 +389,9 @@ public class OrderService {
         }
 
         subtotal = MoneyUtils.round(subtotal);
-        int maxPrep = maxDishPrep > 0
+        int maxPrep = maxDishPrep >= 0
                 ? maxDishPrep
-                : Math.max(5, restaurant.getDeliverySettings().getEstimatedPreparationMinutes());
+                : Math.max(0, restaurant.getDeliverySettings().getEstimatedPreparationMinutes());
         double tax = MoneyUtils.round(subtotal * (properties.getTaxRatePercent() / 100.0));
         double total = MoneyUtils.nonNegative(subtotal + tax);
 
@@ -477,7 +477,7 @@ public class OrderService {
                 preparationSchedulerService.updateScheduleStatus(order);
             }
         } else if (isAdvance) {
-            long prepMins = Math.max(5, order.getEstimatedPreparationTimeMinutes());
+            long prepMins = Math.max(0, order.getEstimatedPreparationTimeMinutes());
             order.setScheduledPrepStartAt(Math.max(verifiedAt, order.getExpectedArrivalAt() - prepMins * 60_000L));
             order.setEstimatedReadyAt(Math.max(order.getExpectedArrivalAt(), verifiedAt + prepMins * 60_000L));
             order.setStatus(order.getScheduledPrepStartAt() > verifiedAt + 120_000L ? OrderStatus.SCHEDULED : OrderStatus.PLACED);
@@ -720,7 +720,9 @@ public class OrderService {
         }
         return orderRepository.findByRestaurantId(restaurantId).stream()
                 .filter(o -> o.getStatus() != OrderStatus.AWAITING_PAYMENT
-                        && (o.getPaymentStatus() == PaymentStatus.SUCCESS || o.getPaymentStatus() == PaymentStatus.PARTIALLY_REFUNDED))
+                        && (o.getPaymentStatus() == PaymentStatus.SUCCESS
+                            || o.getPaymentStatus() == PaymentStatus.PARTIALLY_REFUNDED
+                            || o.getPaymentStatus() == PaymentStatus.REFUNDED))
                 .toList();
     }
 

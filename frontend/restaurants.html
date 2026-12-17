@@ -142,18 +142,23 @@
           const img = imgWithFallback(restaurant.coverImageUrl, "restaurantCover");
           return `
             <article class="card restaurant-card">
-              <img class="restaurant-card-img" src="${escapeHtml(img.src)}" alt="${escapeHtml(restaurant.name)}" onerror="this.src='${escapeHtml(img.fallback)}'">
+              <div style="position:relative;overflow:hidden;">
+                <img class="restaurant-card-img" src="${escapeHtml(img.src)}" alt="${escapeHtml(restaurant.name)}" loading="lazy" onerror="this.src='${escapeHtml(img.fallback)}'">
+                <div class="dish-media-badges">
+                  <span class="dish-diet-pill">${escapeHtml((restaurant.vendorType || "RESTAURANT").replaceAll("_", " "))}</span>
+                  <span class="badge ${acceptingOrders ? "badge-green" : "badge-gray"}">${acceptingOrders ? "Open Now" : "Closed"}</span>
+                </div>
+              </div>
               <div class="restaurant-card-body">
                 <div class="flex-between">
                   <h3 style="margin:0;font-size:1.1rem;">${escapeHtml(restaurant.name)}</h3>
-                  <span class="badge ${acceptingOrders ? "badge-green" : "badge-gray"}">${acceptingOrders ? "Accepting Orders" : "Closed"}</span>
+                  <span class="badge badge-amber">★ ${restaurant.rating || "New"}</span>
                 </div>
-                <p class="small muted" style="margin:0;">${escapeHtml((restaurant.vendorType || "RESTAURANT").replaceAll("_", " "))} • ${escapeHtml((restaurant.cuisineTypes || []).join(", "))}</p>
-                <p class="small muted" style="margin:0;">${escapeHtml(restaurant.address?.city || "")} • ★ ${restaurant.rating || "New"} (${restaurant.reviewCount || 0})</p>
-                <p class="small muted" style="margin:0;">Min order: ${formatCurrency(restaurant.deliverySettings?.minimumOrder || 0)} • ${restaurant.deliverySettings?.estimatedPreparationMinutes || 25} mins</p>
+                <p class="small muted" style="margin:0;">${escapeHtml((restaurant.cuisineTypes || []).join(" · ") || "Multi-Cuisine")}</p>
+                <p class="small muted" style="margin:0;">📍 ${escapeHtml(restaurant.address?.city || "Local")} • ⏱ ~${restaurant.deliverySettings?.estimatedPreparationMinutes || 25} mins • Min ${formatCurrency(restaurant.deliverySettings?.minimumOrder || 0)}</p>
                 <div class="flex-row mt-1">
-                  <a href="restaurant-details.html?id=${encodeURIComponent(restaurant.id)}" class="btn btn-sm btn-primary">View Menu</a>
-                  <a href="restaurant-details.html?id=${encodeURIComponent(restaurant.id)}#reserve" class="btn btn-sm btn-outline">Reserve Table</a>
+                  <a href="restaurant-details.html?id=${encodeURIComponent(restaurant.id)}" class="btn btn-sm btn-primary">Explore Menu &amp; Order</a>
+                  <a href="restaurant-details.html?id=${encodeURIComponent(restaurant.id)}#preorderCard" class="btn btn-sm btn-outline">Pre-Order</a>
                 </div>
               </div>
             </article>`;

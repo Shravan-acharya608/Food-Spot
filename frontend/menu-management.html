@@ -37,7 +37,7 @@
             </div>
             <div class="form-row">
               <div class="form-group"><label>Price (INR) *</label><input id="iPrice" class="form-control" type="number" step="0.01" min="1" required></div>
-              <div class="form-group"><label>Cook Prep Time (mins) *</label><input id="iPrepTime" class="form-control" type="number" min="1" max="240" value="15" required></div>
+              <div class="form-group"><label>Cook Prep Time (mins, 0 for ready) *</label><input id="iPrepTime" class="form-control" type="number" min="0" max="240" value="15" required></div>
               <div class="form-group"><label>Type</label><select id="iType" class="form-control"><option value="VEG">VEG</option><option value="NON_VEG">NON_VEG</option><option value="VEGAN">VEGAN</option><option value="EGG">EGG</option></select></div>
               <div class="form-group"><label>Availability</label><select id="iAvail" class="form-control"><option value="AVAILABLE">AVAILABLE</option><option value="SOLD_OUT">SOLD_OUT</option><option value="TEMPORARILY_UNAVAILABLE">TEMPORARILY_UNAVAILABLE</option><option value="HIDDEN">HIDDEN</option></select></div>
             </div>
@@ -167,29 +167,35 @@
         return;
       }
 
+      const catNameById = new Map(cats.map(c => [c.id, c.name]));
       box.innerHTML = `<div class="table-wrap"><table class="data-table">
-        <thead><tr><th>Dish</th><th>Price</th><th>Prep Time</th><th>Type</th><th>Status</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Dish &amp; Category</th><th>Price</th><th>Prep Time</th><th>Type</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody>${items.map(i => {
           const img = imgWithFallback(i.imageUrl, "food");
+          const catName = catNameById.get(i.categoryId) || "General";
           return `
             <tr>
-              <td>
+              <td class="td-user">
                 <div class="flex-row">
-                  <img src="${escapeHtml(img.src)}" alt="${escapeHtml(i.name)}" style="width:42px;height:42px;border-radius:6px;object-fit:cover;" onerror="this.src='${escapeHtml(img.fallback)}'">
+                  <img src="${escapeHtml(img.src)}" alt="${escapeHtml(i.name)}" style="width:52px;height:52px;border-radius:10px;object-fit:cover;border:1px solid var(--border);" onerror="this.src='${escapeHtml(img.fallback)}'">
                   <div>
-                    <strong>${escapeHtml(i.name)}</strong> ${i.videoUrl ? `<span class="badge badge-amber">🎬 Video</span>` : ""}
+                    <strong>${escapeHtml(i.name)}</strong>
+                    <span class="badge badge-gray" style="margin-left:0.35rem;">${escapeHtml(catName)}</span>
+                    ${i.videoUrl ? `<span class="badge badge-amber">🎬 Video</span>` : ""}
                     <div class="small muted">${escapeHtml(i.description || "")}</div>
                   </div>
                 </div>
               </td>
-              <td>${formatCurrency(i.price)}</td>
-              <td><strong>${i.preparationTimeMinutes || 15} mins</strong></td>
-              <td>${escapeHtml(i.foodType)}</td>
-              <td><span class="badge ${i.availability === "AVAILABLE" ? "badge-green" : "badge-red"}">${escapeHtml(i.availability)}</span></td>
-              <td class="flex-row">
-                <button class="btn btn-sm btn-secondary edit-item-btn" data-id="${escapeHtml(i.id)}">Edit</button>
-                <button class="btn btn-sm btn-outline toggle-sold-btn" data-id="${escapeHtml(i.id)}" data-next="${i.availability === "AVAILABLE" ? "SOLD_OUT" : "AVAILABLE"}">${i.availability === "AVAILABLE" ? "Mark Sold Out" : "Mark Available"}</button>
-                <button class="btn btn-sm btn-danger del-item-btn" data-id="${escapeHtml(i.id)}">Delete</button>
+              <td><strong>${formatCurrency(i.price)}</strong></td>
+              <td><span class="badge badge-amber">${(i.preparationTimeMinutes ?? 15) === 0 ? "⚡ Ready (0m)" : `⏱ ${i.preparationTimeMinutes ?? 15} mins`}</span></td>
+              <td><span class="veg-dot ${i.foodType === "NON_VEG" ? "non-veg" : ""}" title="${escapeHtml(i.foodType)}"></span> <span class="small">${escapeHtml(i.foodType)}</span></td>
+              <td><span class="badge ${i.availability === "AVAILABLE" ? "badge-green" : "badge-red"}">${escapeHtml(i.availability.replaceAll("_", " "))}</span></td>
+              <td>
+                <div class="table-actions">
+                  <button class="btn btn-sm btn-secondary edit-item-btn" data-id="${escapeHtml(i.id)}">Edit</button>
+                  <button class="btn btn-sm btn-outline toggle-sold-btn" data-id="${escapeHtml(i.id)}" data-next="${i.availability === "AVAILABLE" ? "SOLD_OUT" : "AVAILABLE"}">${i.availability === "AVAILABLE" ? "Mark Sold Out" : "Mark Available"}</button>
+                  <button class="btn btn-sm btn-danger del-item-btn" data-id="${escapeHtml(i.id)}">Delete</button>
+                </div>
               </td>
             </tr>`;
         }).join("")}</tbody>
@@ -234,7 +240,7 @@
           </div>
           <div class="form-row">
             <div class="form-group"><label>Price (INR) *</label><input id="ePrice" class="form-control" type="number" step="0.01" min="1" value="${item.price}" required></div>
-            <div class="form-group"><label>Prep Time (mins) *</label><input id="ePrep" class="form-control" type="number" min="1" max="240" value="${item.preparationTimeMinutes || 15}" required></div>
+            <div class="form-group"><label>Prep Time (mins, 0 = ready) *</label><input id="ePrep" class="form-control" type="number" min="0" max="240" value="${item.preparationTimeMinutes ?? 15}" required></div>
           </div>
           <div class="form-row">
             <div class="form-group"><label>Type</label>
@@ -292,7 +298,7 @@
             categoryId: document.getElementById("eCat").value,
             name: document.getElementById("eName").value.trim(),
             price: Number(document.getElementById("ePrice").value),
-            preparationTimeMinutes: Number(document.getElementById("ePrep").value || 15),
+            preparationTimeMinutes: (() => { const v = document.getElementById("ePrep").value.trim(); return v === "" ? 15 : Number(v); })(),
             foodType: document.getElementById("eType").value,
             availability: document.getElementById("eAvail").value,
             description: document.getElementById("eDesc").value.trim(),
@@ -337,7 +343,7 @@
           imageUrl: document.getElementById("iImg").value.trim(),
           videoUrl: document.getElementById("iVideo").value.trim(),
           allergenInformation: document.getElementById("iAllergen").value.trim(),
-          preparationTimeMinutes: Number(document.getElementById("iPrepTime").value || 15)
+          preparationTimeMinutes: (() => { const v = document.getElementById("iPrepTime").value.trim(); return v === "" ? 15 : Number(v); })()
         });
         showToast("Food item added!", "success");
         e.target.reset();

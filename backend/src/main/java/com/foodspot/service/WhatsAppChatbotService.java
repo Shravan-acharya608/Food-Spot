@@ -623,7 +623,7 @@ public class WhatsAppChatbotService {
 
         List<OrderItemSnapshot> snaps = new ArrayList<>();
         double subtotal = 0.0;
-        int maxPrep = activeRest.getDeliverySettings().getEstimatedPreparationMinutes();
+        int maxPrep = -1;
 
         for (WhatsAppSession.DraftOrderItem d : session.getDraftItems()) {
             MenuItem live = menuRepository.findItemById(activeRest.getId(), d.getMenuItemId()).orElse(null);
@@ -632,7 +632,7 @@ public class WhatsAppChatbotService {
             }
             double line = MoneyUtils.round(live.getPrice() * d.getQuantity());
             subtotal += line;
-            int prep = live.getPreparationTimeMinutes() > 0 ? live.getPreparationTimeMinutes() : 15;
+            int prep = Math.max(0, live.getPreparationTimeMinutes());
             maxPrep = Math.max(maxPrep, prep);
 
             OrderItemSnapshot s = new OrderItemSnapshot();
@@ -676,7 +676,7 @@ public class WhatsAppChatbotService {
         order.setPackagingFee(pkg);
         order.setTotal(total);
         order.setSource(OrderSource.WHATSAPP);
-        order.setEstimatedPreparationTimeMinutes(maxPrep);
+        order.setEstimatedPreparationTimeMinutes(maxPrep >= 0 ? maxPrep : Math.max(0, activeRest.getDeliverySettings().getEstimatedPreparationMinutes()));
         order.setCreatedAt(now);
         order.setUpdatedAt(now);
 

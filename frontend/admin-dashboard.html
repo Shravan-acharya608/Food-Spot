@@ -127,7 +127,7 @@
                   <tr>
                     <td><strong>${escapeHtml(i.name)}</strong> (${escapeHtml(i.foodType || "VEG")})</td>
                     <td>${formatCurrency(i.price)}</td>
-                    <td>${i.preparationTimeMinutes || 15} mins</td>
+                    <td>${i.preparationTimeMinutes ?? 15} mins</td>
                     <td>${escapeHtml(i.availability || "AVAILABLE")}</td>
                   </tr>
                 `).join("")}</tbody>
@@ -198,7 +198,7 @@
                 : r.approvalStatus;
               return `
                 <tr>
-                  <td>
+                  <td class="td-user">
                     <strong>${escapeHtml(r.name)}</strong>
                     <div class="small muted">${escapeHtml(r.contact?.ownerName || "Owner")} · ${escapeHtml(r.contact?.phone || "")} · ${escapeHtml(r.contact?.email || "")}</div>
                     ${r.rejectionReason ? `<div class="small" style="color:#b91c1c;">Note: ${escapeHtml(r.rejectionReason)}</div>` : ""}
@@ -206,7 +206,7 @@
                   <td class="small">${escapeHtml(r.address?.city || "")}<div class="muted">${escapeHtml(r.vendorType || "RESTAURANT")}</div></td>
                   <td><span class="badge ${badgeCls}">${escapeHtml(statusText)}</span></td>
                   <td class="small">${formatDate(r.createdAt)}</td>
-                  <td class="flex-row">
+                  <td><div class="table-actions">
                     <button class="btn btn-sm btn-outline inspect-rest-btn" data-id="${escapeHtml(r.id)}">Inspect &amp; Menu</button>
                     ${r.approvalStatus === "APPROVED" ? `
                       <button class="btn btn-sm btn-secondary toggle-act-btn" data-id="${escapeHtml(r.id)}" data-next="${!r.active}">${r.active ? "Deactivate" : "Reactivate"}</button>
@@ -215,7 +215,7 @@
                       <button class="btn btn-sm btn-accent rest-app" data-id="${escapeHtml(r.id)}" data-st="APPROVED">Approve</button>
                     `}
                     <button class="btn btn-sm btn-danger del-rest-btn" data-id="${escapeHtml(r.id)}" data-name="${escapeHtml(r.name)}">Remove</button>
-                  </td>
+                  </div></td>
                 </tr>`;
             }).join("");
 
@@ -270,11 +270,11 @@
                     <td class="small"><strong>${escapeHtml(r.contact?.ownerName || "—")}</strong><div class="muted">${escapeHtml(r.contact?.phone || "")} · ${escapeHtml(r.contact?.email || "")}</div></td>
                     <td class="small">${escapeHtml(r.address?.fullAddress || "")}<div class="muted">${escapeHtml(r.address?.city || "")} ${escapeHtml(r.address?.postalCode || "")}</div></td>
                     <td class="small">${formatDate(r.createdAt)}<div class="badge badge-amber">${escapeHtml(r.approvalStatus)}</div></td>
-                    <td class="flex-row">
+                    <td><div class="table-actions">
                       <button class="btn btn-sm btn-outline inspect-pend-btn" data-id="${escapeHtml(r.id)}">Inspect</button>
                       <button class="btn btn-sm btn-accent pend-act-btn" data-id="${escapeHtml(r.id)}" data-st="APPROVED">Approve</button>
                       <button class="btn btn-sm btn-danger pend-act-btn" data-id="${escapeHtml(r.id)}" data-st="REJECTED">Reject</button>
-                    </td>
+                    </div></td>
                   </tr>`).join("")}</tbody>
               </table></div>`}
 
@@ -320,7 +320,7 @@
           renderManagedRows();
         } else if (tab === "users") {
           const users = await api.get("/admin/users");
-          const renderUserRows = (roleFilter = "ALL", search = "") => {
+          const renderUserRows = (roleFilter = "ALL", search = "", statusFilter = "ALL") => {
             const q = search.trim().toLowerCase();
             const list = users.filter(u => {
               const roles = u.roles || [];
@@ -335,6 +335,10 @@
                     && !roles.includes("RESTAURANT_MANAGER")
                     && !roles.includes("DELIVERY_PARTNER"));
               if (!roleMatch) return false;
+              const statusMatch = statusFilter === "ALL"
+                || (statusFilter === "ACTIVE" && u.accountStatus === "ACTIVE")
+                || (statusFilter === "SUSPENDED" && u.accountStatus !== "ACTIVE");
+              if (!statusMatch) return false;
               if (!q) return true;
               return (u.fullName || "").toLowerCase().includes(q)
                 || (u.email || "").toLowerCase().includes(q)
@@ -345,26 +349,59 @@
               const isSelf = u.uid === currentAdminUid;
               const isAdmin = (u.roles || []).includes("PLATFORM_ADMIN");
               const singleRole = (u.roles && u.roles[0]) || "CUSTOMER";
+              const isSuspended = u.accountStatus !== "ACTIVE";
               return `
                 <tr>
-                  <td><strong>${escapeHtml(u.fullName)}</strong><div class="small muted">${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ""}</div></td>
-                  <td class="small"><span class="badge ${singleRole === "PLATFORM_ADMIN" ? "badge-red" : (singleRole === "RESTAURANT_OWNER" ? "badge-amber" : (singleRole === "KITCHEN_STAFF" ? "badge-green" : "badge-gray"))}">${escapeHtml(singleRole)}</span></td>
+                  <td class="td-user">
+                    <strong>${escapeHtml(u.fullName || "FoodSpot User")}</strong>
+                    <div class="small muted">${escapeHtml(u.email || "")}${u.phone ? ` · ${escapeHtml(u.phone)}` : ""}</div>
+                    ${isSuspended && u.suspensionReason ? `<div class="small" style="color:#b91c1c;margin-top:0.15rem;">Reason: ${escapeHtml(u.suspensionReason)}</div>` : ""}
+                  </td>
+                  <td><span class="badge ${singleRole === "PLATFORM_ADMIN" ? "badge-red" : (singleRole === "RESTAURANT_OWNER" ? "badge-amber" : (singleRole === "KITCHEN_STAFF" ? "badge-green" : "badge-gray"))}">${escapeHtml(singleRole)}</span></td>
                   <td><span class="badge ${u.accountStatus === "ACTIVE" ? "badge-green" : "badge-red"}">${escapeHtml(u.accountStatus)}</span></td>
-                  <td class="flex-row">
-                    ${isSelf || isAdmin
-                      ? `<span class="small muted">${isSelf ? "Current Admin" : "Protected Admin"}</span>`
-                      : `<button class="btn btn-sm btn-outline usr-st" data-uid="${escapeHtml(u.uid)}" data-st="${u.accountStatus === "ACTIVE" ? "SUSPENDED" : "ACTIVE"}">${u.accountStatus === "ACTIVE" ? "Suspend" : "Activate"}</button>`}
+                  <td>
+                    <div class="table-actions">
+                      ${isSelf || isAdmin
+                        ? `<span class="small muted">${isSelf ? "Current Admin" : "Protected Admin"}</span>`
+                        : `<button class="btn btn-sm ${isSuspended ? "btn-accent" : "btn-outline"} usr-st" data-uid="${escapeHtml(u.uid)}" data-st="${isSuspended ? "ACTIVE" : "SUSPENDED"}">${isSuspended ? "Reactivate" : "Suspend"}</button>
+                           ${isSuspended ? `<button class="btn btn-sm btn-danger usr-del" data-uid="${escapeHtml(u.uid)}" data-email="${escapeHtml(u.email || u.uid)}">Delete</button>` : ""}`}
+                    </div>
                   </td>
                 </tr>`;
             }).join("") || `<tr><td colspan="4" class="small muted">No matching accounts.</td></tr>`;
 
             tbody.querySelectorAll(".usr-st").forEach(btn => btn.addEventListener("click", async () => {
               const next = btn.dataset.st;
-              if (next === "SUSPENDED" && !confirm("Suspend this user account? They will lose portal/ordering access until reactivated.")) return;
-              await api.patch(`/admin/users/${btn.dataset.uid}/status`, { accountStatus: next });
-              showToast(`User account ${next.toLowerCase()}`, "success");
-              loadAdminKpis();
-              loadTab("users");
+              let reason = null;
+              if (next === "SUSPENDED") {
+                reason = prompt("Suspend this account cleanly and sign them out.\nEnter optional reason (or leave default):", "Suspended by administrator");
+                if (reason === null) return;
+              }
+              btn.disabled = true;
+              try {
+                await api.patch(`/admin/users/${btn.dataset.uid}/status`, { accountStatus: next, reason: reason || null });
+                showToast(next === "SUSPENDED" ? "User suspended and signed out." : "User account reactivated.", "success");
+                loadAdminKpis();
+                loadTab("users");
+              } catch (err) {
+                btn.disabled = false;
+                showToast(err.message || "Could not update user status", "error");
+              }
+            }));
+
+            tbody.querySelectorAll(".usr-del").forEach(btn => btn.addEventListener("click", async () => {
+              const email = btn.dataset.email || "this account";
+              if (!confirm(`Permanently delete ${email}?\nAccounts with restaurants or active paid orders cannot be deleted.`)) return;
+              btn.disabled = true;
+              try {
+                await api.del(`/admin/users/${btn.dataset.uid}?reason=Admin%20cleanup`);
+                showToast(`Removed user ${email}`, "success");
+                loadAdminKpis();
+                loadTab("users");
+              } catch (err) {
+                btn.disabled = false;
+                showToast(err.message || "Unable to remove user", "error");
+              }
             }));
           };
 
@@ -372,12 +409,17 @@
             <div class="flex-between mb-2">
               <h2 style="margin:0;">Account Management (${users.length})</h2>
               <div class="flex-row">
-                <input id="usrSearch" class="form-control" style="max-width:220px;" type="search" placeholder="Search name, email, phone...">
-                <select id="usrFilter" class="form-control" style="max-width:190px;">
-                  <option value="ALL">All Accounts</option>
+                <input id="usrSearch" class="form-control" style="max-width:210px;" type="search" placeholder="Search name, email, phone...">
+                <select id="usrFilter" class="form-control" style="max-width:175px;">
+                  <option value="ALL">All Roles</option>
                   <option value="OWNERS">Restaurant Owners</option>
                   <option value="CUSTOMERS">Customers Only</option>
                   <option value="KITCHEN">Kitchen Staff</option>
+                </select>
+                <select id="usrStatusFilter" class="form-control" style="max-width:155px;">
+                  <option value="ALL">All Statuses</option>
+                  <option value="ACTIVE">Active Only</option>
+                  <option value="SUSPENDED">Suspended</option>
                 </select>
               </div>
             </div>
@@ -387,8 +429,11 @@
             </table></div>`;
           const sEl = document.getElementById("usrSearch");
           const fEl = document.getElementById("usrFilter");
-          sEl.addEventListener("input", () => renderUserRows(fEl.value, sEl.value));
-          fEl.addEventListener("change", () => renderUserRows(fEl.value, sEl.value));
+          const stEl = document.getElementById("usrStatusFilter");
+          const refilterUsers = () => renderUserRows(fEl.value, sEl.value, stEl.value);
+          sEl.addEventListener("input", refilterUsers);
+          fEl.addEventListener("change", refilterUsers);
+          stEl.addEventListener("change", refilterUsers);
           renderUserRows();
         } else if (tab === "orders") {
           const orders = (await api.get("/admin/orders")).filter(o => o.status !== "AWAITING_PAYMENT");

@@ -64,6 +64,19 @@
     const params = new URLSearchParams(window.location.search);
     const nextParam = params.get("next");
     const portal = params.get("portal");
+    if (params.get("suspended") === "1") {
+      const card = document.querySelector("main .card");
+      if (card) {
+        const alertEl = document.createElement("div");
+        alertEl.className = "notice-banner";
+        alertEl.style.borderColor = "#dc2626";
+        alertEl.style.background = "#fef2f2";
+        alertEl.style.color = "#7f1d1d";
+        alertEl.innerHTML = "<strong>Account Suspended:</strong> Your account is currently suspended by a FoodSpot administrator. Use a different account or contact support.";
+        card.prepend(alertEl);
+      }
+      showToast("Your account has been suspended by an administrator.", "error");
+    }
 
     const PORTAL_COPY = {
       restaurant: ["Restaurant Owner Sign In", "Manage dishes (photos & videos), QR codes, kitchen display, and bills."],

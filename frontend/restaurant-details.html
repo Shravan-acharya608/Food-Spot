@@ -16,12 +16,19 @@
 
     <div class="grid" style="grid-template-columns:1fr;gap:1.5rem;margin-top:1.25rem;">
       <section>
-        <div class="flex-between mb-2">
-          <h2 style="margin:0;">Menu</h2>
-          <div class="flex-row">
-            <input id="menuSearch" class="form-control" style="max-width:240px;" type="search" placeholder="Filter dishes...">
-            <a href="cart.html" class="btn btn-sm btn-primary">View Cart</a>
+        <div class="menu-toolbar">
+          <div class="flex-between mb-1">
+            <div>
+              <h2 style="margin:0;">Menu</h2>
+              <p class="small muted" style="margin:0.15rem 0 0;">Freshly prepared dishes with transparent cook times for timely arrival.</p>
+            </div>
+            <div class="flex-row">
+              <button id="rdVegOnlyBtn" type="button" class="menu-pill-btn menu-veg-btn" aria-pressed="false">🟢 Veg Only</button>
+              <input id="menuSearch" class="form-control" style="max-width:220px;" type="search" placeholder="Search dishes...">
+              <a href="cart.html" class="btn btn-sm btn-primary">View Cart</a>
+            </div>
           </div>
+          <div id="rdCategoryPills" class="menu-cat-pills" aria-label="Menu categories"></div>
         </div>
         <div id="offersStrip" class="flex-row mb-2"></div>
         <div id="menuContainer"></div>
@@ -93,6 +100,8 @@
     let menuData = { categories: [], items: [] };
     let pubCfg = { paymentProvider: "UNCONFIGURED", demoPaymentEnabled: false, taxRatePercent: 5 };
     const quickSelection = new Map();
+    let activeCategoryFilter = "ALL";
+    let vegOnlyFilter = false;
 
     initSessionObserver("restaurants");
 
@@ -210,67 +219,120 @@
       el.innerHTML = offers.map(o => `<span class="badge badge-amber">Offer: <strong>${escapeHtml(o.code)}</strong> — ${o.discountType === "PERCENTAGE" ? `${o.discountValue}% off` : `${formatCurrency(o.discountValue)} off`}</span>`).join("");
     }
 
+    function renderCategoryPills(categories, allItems) {
+      const pillsEl = document.getElementById("rdCategoryPills");
+      if (!pillsEl) return;
+      const populatedCats = (categories || []).filter(c => allItems.some(i => i.categoryId === c.id));
+      pillsEl.innerHTML = [
+        `<button type="button" class="menu-pill-btn ${activeCategoryFilter === "ALL" ? "active" : ""}" data-cat="ALL">All Dishes (${allItems.length})</button>`,
+        ...populatedCats.map(c => {
+          const count = allItems.filter(i => i.categoryId === c.id).length;
+          return `<button type="button" class="menu-pill-btn ${activeCategoryFilter === c.id ? "active" : ""}" data-cat="${escapeHtml(c.id)}">${escapeHtml(c.name)} (${count})</button>`;
+        })
+      ].join("");
+      pillsEl.querySelectorAll(".menu-pill-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          activeCategoryFilter = btn.dataset.cat;
+          renderMenu(document.getElementById("menuSearch").value);
+        });
+      });
+    }
+
     function renderMenu(filterText) {
       const el = document.getElementById("menuContainer");
-      const q = filterText.trim().toLowerCase();
+      const q = (filterText || "").trim().toLowerCase();
       const categories = menuData.categories || [];
-      const items = (menuData.items || []).filter(i => !q || i.name.toLowerCase().includes(q) || (i.description || "").toLowerCase().includes(q));
+      const allItems = menuData.items || [];
+      renderCategoryPills(categories, allItems);
+
+      const items = allItems.filter(i => {
+        const matchesQuery = !q || i.name.toLowerCase().includes(q) || (i.description || "").toLowerCase().includes(q);
+        const matchesCat = activeCategoryFilter === "ALL" || i.categoryId === activeCategoryFilter;
+        const matchesVeg = !vegOnlyFilter || i.foodType === "VEG" || i.foodType === "VEGAN";
+        return matchesQuery && matchesCat && matchesVeg;
+      });
 
       if (items.length === 0) {
-        renderEmpty(el, "No menu items match your filter");
+        renderEmpty(el, "No dishes match your filter", "Try switching category or turning off Veg Only filter.");
         return;
       }
 
-      el.innerHTML = categories.map(cat => {
-        const catItems = items.filter(i => i.categoryId === cat.id);
-        if (catItems.length === 0) return "";
+      const renderedCats = [];
+      const renderDishCard = (item) => {
+        const img = imgWithFallback(item.imageUrl, "food");
+        const isAvailable = item.availability === "AVAILABLE";
+        const qQty = quickSelection.get(item.id)?.qty || 0;
+        const hasOpts = (item.customizationGroups || []).length > 0 || (item.addOns || []).length > 0 || (item.spiceLevels || []).length > 0;
+        const dietLabel = item.foodType === "NON_VEG" ? "NON-VEG" : (item.foodType === "VEGAN" ? "VEGAN" : (item.foodType === "EGG" ? "EGG" : "VEG"));
         return `
-          <div class="mb-2">
-            <h3>${escapeHtml(cat.name)}</h3>
-            <div class="grid grid-2">
-              ${catItems.map(item => {
-                const img = imgWithFallback(item.imageUrl, "food");
-                const isAvailable = item.availability === "AVAILABLE";
-                return `
-                  <article class="card menu-item-row" style="display:flex;gap:1rem;align-items:flex-start;">
-                    <div class="menu-item-media" style="flex-shrink:0;width:112px;">
-                      <img src="${escapeHtml(img.src)}" alt="${escapeHtml(item.name)}" style="width:112px;height:92px;border-radius:10px;object-fit:cover;" onerror="this.src='${escapeHtml(img.fallback)}'">
-                      ${item.videoUrl ? `<video src="${escapeHtml(item.videoUrl)}" controls muted playsinline preload="metadata" style="width:112px;height:68px;border-radius:8px;object-fit:cover;margin-top:0.35rem;background:#111;"></video>` : ""}
-                    </div>
-                    <div style="flex:1;min-width:0;">
-                      <div class="flex-between">
-                        <span class="veg-dot ${item.foodType === "NON_VEG" ? "non-veg" : ""}"></span>
-                        <strong>${formatCurrency(item.price)}</strong>
-                      </div>
-                      <h4 style="margin:0.25rem 0;">${escapeHtml(item.name)}</h4>
-                      <p class="small muted" style="margin:0 0 0.25rem;">${escapeHtml(item.description || "")}</p>
-                      <p class="small muted" style="margin:0 0 0.4rem;">Prep time: ~${item.preparationTimeMinutes || 15} mins${item.allergenInformation ? ` • Allergens: ${escapeHtml(item.allergenInformation)}` : ""}</p>
-                      ${(() => {
-                        const qQty = quickSelection.get(item.id)?.qty || 0;
-                        const hasOpts = (item.customizationGroups || []).length > 0 || (item.addOns || []).length > 0 || (item.spiceLevels || []).length > 0;
-                        if (!isAvailable) {
-                          return `<button class="btn btn-sm btn-outline" disabled>${escapeHtml(item.availability.replaceAll("_", " "))}</button>`;
-                        }
-                        return `
-                          <div class="flex-row" style="gap:0.45rem;align-items:center;">
-                            ${qQty > 0 ? `
-                              <div class="flex-row" style="background:var(--primary-soft);border-radius:8px;padding:0.2rem 0.4rem;gap:0.45rem;">
-                                <button type="button" class="btn btn-sm btn-outline rd-qty-dec" data-id="${escapeHtml(item.id)}">−</button>
-                                <strong>${qQty}</strong>
-                                <button type="button" class="btn btn-sm btn-primary rd-qty-inc" data-id="${escapeHtml(item.id)}">+</button>
-                              </div>
-                            ` : `
-                              <button type="button" class="btn btn-sm btn-primary rd-qty-inc" data-id="${escapeHtml(item.id)}">+ Add</button>
-                            `}
-                            ${hasOpts ? `<button type="button" class="btn btn-sm btn-outline add-to-cart-btn" data-id="${escapeHtml(item.id)}">Customize</button>` : ""}
-                          </div>`;
-                      })()}
-                    </div>
-                  </article>`;
-              }).join("")}
+          <article class="dish-card ${isAvailable ? "" : "unavailable"}">
+            <div class="dish-media">
+              ${item.videoUrl
+                ? `<video src="${escapeHtml(item.videoUrl)}" controls muted playsinline preload="metadata" poster="${escapeHtml(img.src)}"></video>`
+                : `<img src="${escapeHtml(img.src)}" alt="${escapeHtml(item.name)}" loading="lazy" onerror="this.src='${escapeHtml(img.fallback)}'">`}
+              <div class="dish-media-badges">
+                <span class="dish-diet-pill">
+                  <span class="veg-dot ${item.foodType === "NON_VEG" ? "non-veg" : ""}"></span>
+                  <span>${dietLabel}</span>
+                </span>
+                <span class="dish-prep-chip">${(item.preparationTimeMinutes ?? 15) === 0 ? "⚡ Ready (0m)" : `⏱ ~${item.preparationTimeMinutes ?? 15} mins`}${item.videoUrl ? " · 🎬 Video" : ""}</span>
+              </div>
             </div>
-          </div>`;
-      }).join("");
+            <div class="dish-body">
+              <div class="dish-title-row">
+                <h4 class="dish-title">${escapeHtml(item.name)}</h4>
+                <span class="dish-price">${formatCurrency(item.price)}</span>
+              </div>
+              <p class="dish-desc">${escapeHtml(item.description || "Prepared fresh to order.")}</p>
+              ${item.allergenInformation ? `<p class="small muted" style="margin:0;font-size:0.78rem;">Allergens: ${escapeHtml(item.allergenInformation)}</p>` : ""}
+              <div class="dish-footer">
+                ${!isAvailable
+                  ? `<span class="badge badge-red">${escapeHtml(item.availability.replaceAll("_", " "))}</span>`
+                  : `
+                    ${qQty > 0 ? `
+                      <div class="qty-pill">
+                        <button type="button" class="btn btn-sm btn-outline rd-qty-dec" data-id="${escapeHtml(item.id)}" aria-label="Decrease quantity">−</button>
+                        <strong>${qQty}</strong>
+                        <button type="button" class="btn btn-sm btn-primary rd-qty-inc" data-id="${escapeHtml(item.id)}" aria-label="Increase quantity">+</button>
+                      </div>
+                    ` : `
+                      <button type="button" class="btn btn-sm btn-primary rd-qty-inc" data-id="${escapeHtml(item.id)}">+ Add Dish</button>
+                    `}
+                    ${hasOpts ? `<button type="button" class="btn btn-sm btn-outline add-to-cart-btn" data-id="${escapeHtml(item.id)}">Customize</button>` : ""}
+                  `}
+              </div>
+            </div>
+          </article>`;
+      };
+
+      categories.forEach(cat => {
+        const catItems = items.filter(i => i.categoryId === cat.id);
+        if (catItems.length > 0) {
+          renderedCats.push(`
+            <section class="menu-category-block">
+              <div class="menu-category-header">
+                <h3>${escapeHtml(cat.name)}</h3>
+                <span class="badge badge-gray">${catItems.length} item${catItems.length > 1 ? "s" : ""}</span>
+              </div>
+              <div class="dish-grid">${catItems.map(renderDishCard).join("")}</div>
+            </section>`);
+        }
+      });
+
+      const knownCatIds = new Set(categories.map(c => c.id));
+      const uncategorized = items.filter(i => !knownCatIds.has(i.categoryId));
+      if (uncategorized.length > 0) {
+        renderedCats.push(`
+          <section class="menu-category-block">
+            <div class="menu-category-header">
+              <h3>Chef Specials</h3>
+              <span class="badge badge-gray">${uncategorized.length} item${uncategorized.length > 1 ? "s" : ""}</span>
+            </div>
+            <div class="dish-grid">${uncategorized.map(renderDishCard).join("")}</div>
+          </section>`);
+      }
+
+      el.innerHTML = renderedCats.join("");
 
       el.querySelectorAll(".rd-qty-inc").forEach(btn => btn.addEventListener("click", () => adjustQuickItem(btn.dataset.id, 1)));
       el.querySelectorAll(".rd-qty-dec").forEach(btn => btn.addEventListener("click", () => adjustQuickItem(btn.dataset.id, -1)));
@@ -278,6 +340,13 @@
         btn.addEventListener("click", () => openItemModal(btn.dataset.id));
       });
     }
+
+    document.getElementById("rdVegOnlyBtn")?.addEventListener("click", (e) => {
+      vegOnlyFilter = !vegOnlyFilter;
+      e.currentTarget.classList.toggle("active", vegOnlyFilter);
+      e.currentTarget.setAttribute("aria-pressed", String(vegOnlyFilter));
+      renderMenu(document.getElementById("menuSearch").value);
+    });
 
     function openItemModal(itemId) {
       if (!getCachedSession()) {

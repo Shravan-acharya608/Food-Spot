@@ -79,6 +79,14 @@ public class AdminController {
         return ApiResponse.ok("User updated", adminService.updateUserStatusOrRoles(permissionGuard.currentUser(), uid, req));
     }
 
+    @DeleteMapping("/users/{uid}")
+    public ApiResponse<Void> deleteUser(
+            @PathVariable String uid,
+            @RequestParam(required = false) String reason) {
+        adminService.deleteUserControlled(permissionGuard.currentUser(), uid, reason);
+        return ApiResponse.ok("User account deleted", null);
+    }
+
     @GetMapping("/restaurants")
     public ApiResponse<List<Restaurant>> listRestaurants() {
         return ApiResponse.ok(adminService.listAllRestaurants(permissionGuard.currentUser()));

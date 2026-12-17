@@ -152,8 +152,25 @@ class AdminWorkflowAndSecurityTest {
         Map<String, Object> kpis = adminService.getPlatformAnalytics(admin);
         assertEquals(1L, kpis.get("activeOwners"));
         assertEquals(1L, kpis.get("registeredCustomers"));
+        assertEquals(0L, kpis.get("suspendedUsers"));
         assertEquals(1, kpis.get("totalOrders"));
         assertEquals(250.0, (double) kpis.get("grossMerchandiseValue"));
+
+        // Suspending a customer records reason and excludes them from active customer count; deleting works only when safe
+        when(userRepository.findByUid("cust_1")).thenReturn(Optional.of(custP));
+        AdminUserStatusRequest suspendCust = new AdminUserStatusRequest();
+        suspendCust.setAccountStatus(AccountStatus.SUSPENDED);
+        suspendCust.setReason("Spam test account");
+        UserProfile suspended = adminService.updateUserStatusOrRoles(admin, "cust_1", suspendCust);
+        assertEquals(AccountStatus.SUSPENDED, suspended.getAccountStatus());
+        assertEquals("Spam test account", suspended.getSuspensionReason());
+        assertEquals(0L, adminService.getPlatformAnalytics(admin).get("registeredCustomers"));
+        assertEquals(1L, adminService.getPlatformAnalytics(admin).get("suspendedUsers"));
+
+        when(restaurantRepository.findByOwnerUid("cust_1")).thenReturn(List.of());
+        when(orderRepository.findByCustomerUid("cust_1")).thenReturn(List.of());
+        adminService.deleteUserControlled(admin, "cust_1", "Cleanup");
+        verify(userRepository).deleteByUid("cust_1");
     }
 
     @Test

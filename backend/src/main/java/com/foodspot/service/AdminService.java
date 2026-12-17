@@ -40,6 +40,12 @@ public class AdminService {
     private TableRepository tableRepository;
     private PayoutSetupService payoutSetupService;
     private AppProperties appProperties;
+    private com.foodspot.config.FirebaseConfig firebaseConfig;
+
+    @Autowired(required = false)
+    public void setFirebaseConfig(com.foodspot.config.FirebaseConfig firebaseConfig) {
+        this.firebaseConfig = firebaseConfig;
+    }
 
     public AdminService(
             UserRepository userRepository,
@@ -78,7 +84,12 @@ public class AdminService {
         if (admin.getUid().equals(uid) && req.getAccountStatus() != AccountStatus.ACTIVE) {
             throw new BadRequestException("SELF_SUSPEND_BLOCKED", "Administrators cannot suspend or deactivate their own active account");
         }
+        if (target.getRoles() != null && target.getRoles().contains(UserRole.PLATFORM_ADMIN) && req.getAccountStatus() != AccountStatus.ACTIVE) {
+            throw new ForbiddenException("Platform administrator accounts cannot be suspended.");
+        }
         target.setAccountStatus(req.getAccountStatus());
+        String cleanReason = req.getReason() != null && !req.getReason().isBlank() ? req.getReason().trim() : null;
+        target.setSuspensionReason(req.getAccountStatus() == AccountStatus.ACTIVE ? null : cleanReason);
         if (req.getRoles() != null && !req.getRoles().isEmpty()) {
             if (req.getRoles().size() != 1) {
                 throw new BadRequestException("SINGLE_ROLE_ONLY",
@@ -97,9 +108,68 @@ public class AdminService {
         target.setUpdatedAt(System.currentTimeMillis());
         userRepository.save(target);
 
+        boolean disabled = req.getAccountStatus() != AccountStatus.ACTIVE;
+        syncFirebaseAuthDisabledState(uid, disabled);
+
+        if (disabled && target.getRoles() != null && target.getRoles().contains(UserRole.RESTAURANT_OWNER)) {
+            for (Restaurant rest : restaurantRepository.findByOwnerUid(uid)) {
+                if (rest.isActive()) {
+                    rest.setActive(false);
+                    rest.setUpdatedAt(System.currentTimeMillis());
+                    restaurantRepository.save(rest);
+                }
+            }
+        }
+
         auditService.record(admin.getUid(), admin.getEmail(), "ADMIN_USER_UPDATE", "USER", uid,
-                Map.of("status", req.getAccountStatus().name(), "reason", String.valueOf(req.getReason())));
+                Map.of("status", req.getAccountStatus().name(), "reason", String.valueOf(cleanReason)));
         return target;
+    }
+
+    public void deleteUserControlled(AuthenticatedUser admin, String uid, String reason) {
+        permissionGuard.requireAdmin(admin);
+        UserProfile target = userRepository.findByUid(uid)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        if (admin.getUid().equals(uid) || (target.getRoles() != null && target.getRoles().contains(UserRole.PLATFORM_ADMIN))) {
+            throw new ForbiddenException("Administrator accounts cannot be removed.");
+        }
+        if (!restaurantRepository.findByOwnerUid(uid).isEmpty()) {
+            throw new ConflictException("OWNER_HAS_RESTAURANTS",
+                    "Remove this owner's restaurant listing first before deleting their account.");
+        }
+        boolean hasLivePaidOrders = orderRepository.findByCustomerUid(uid).stream()
+                .anyMatch(o -> o.getStatus() != OrderStatus.AWAITING_PAYMENT
+                        && !o.getStatus().isTerminal()
+                        && (o.getPaymentStatus() == PaymentStatus.SUCCESS || o.getPaymentStatus() == PaymentStatus.PARTIALLY_REFUNDED));
+        if (hasLivePaidOrders) {
+            throw new ConflictException("ACTIVE_ORDERS_EXIST",
+                    "Cannot delete an account with active paid orders in progress.");
+        }
+        userRepository.deleteByUid(uid);
+        if (firebaseConfig != null && firebaseConfig.getFirebaseAuth() != null) {
+            try {
+                firebaseConfig.getFirebaseAuth().deleteUser(uid);
+            } catch (Exception ignored) {
+                // Local/test UID without a Firebase Auth user should still delete cleanly from repository.
+            }
+        }
+        auditService.record(admin.getUid(), admin.getEmail(), "ADMIN_USER_DELETED", "USER", uid,
+                Map.of("email", String.valueOf(target.getEmail()), "reason", reason != null ? reason : ""));
+    }
+
+    private void syncFirebaseAuthDisabledState(String uid, boolean disabled) {
+        if (firebaseConfig == null || firebaseConfig.getFirebaseAuth() == null) {
+            return;
+        }
+        try {
+            com.google.firebase.auth.FirebaseAuth fa = firebaseConfig.getFirebaseAuth();
+            fa.updateUser(new com.google.firebase.auth.UserRecord.UpdateRequest(uid).setDisabled(disabled));
+            if (disabled) {
+                fa.revokeRefreshTokens(uid);
+            }
+        } catch (Exception ignored) {
+            // Synthetic/test UIDs without live Firebase Auth records shouldn't abort Firestore status updates.
+        }
     }
 
     public List<Restaurant> listAllRestaurants(AuthenticatedUser admin) {
@@ -389,10 +459,14 @@ public class AdminService {
                 .filter(u -> u.getAccountStatus() == AccountStatus.ACTIVE && u.getRoles().contains(UserRole.RESTAURANT_OWNER))
                 .count();
         long registeredCustomers = users.stream()
-                .filter(u -> u.getRoles().contains(UserRole.CUSTOMER)
+                .filter(u -> u.getAccountStatus() == AccountStatus.ACTIVE
+                        && u.getRoles().contains(UserRole.CUSTOMER)
                         && !u.getRoles().contains(UserRole.RESTAURANT_OWNER)
                         && !u.getRoles().contains(UserRole.PLATFORM_ADMIN)
                         && !u.getRoles().contains(UserRole.KITCHEN_STAFF))
+                .count();
+        long suspendedUsers = users.stream()
+                .filter(u -> u.getAccountStatus() != AccountStatus.ACTIVE)
                 .count();
         long verifiedPayments = payments.stream()
                 .filter(p -> p.getStatus() == PaymentStatus.SUCCESS || p.getStatus() == PaymentStatus.PARTIALLY_REFUNDED)
@@ -401,6 +475,7 @@ public class AdminService {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("totalUsers", users.size());
         map.put("registeredCustomers", registeredCustomers);
+        map.put("suspendedUsers", suspendedUsers);
         map.put("activeOwners", activeOwners);
         map.put("totalRestaurants", restaurants.size());
         map.put("pendingRestaurants", restaurants.stream().filter(r -> r.getApprovalStatus() == RestaurantApprovalStatus.PENDING_APPROVAL).count());

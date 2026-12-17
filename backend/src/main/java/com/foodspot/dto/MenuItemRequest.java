@@ -21,7 +21,7 @@ public class MenuItemRequest {
     private double price;
     @NotNull
     private FoodType foodType = FoodType.VEG;
-    @Min(1)
+    @Min(0)
     private int preparationTimeMinutes = 15;
     @NotNull
     private MenuItemAvailability availability = MenuItemAvailability.AVAILABLE;

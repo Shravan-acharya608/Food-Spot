@@ -19,6 +19,11 @@
           <button id="refreshOrdersBtn" class="btn btn-sm btn-outline">Refresh</button>
         </div>
       </div>
+      <div class="flex-row mb-2" id="orderFilterBar">
+        <button type="button" class="menu-pill-btn active ord-filter-btn" data-filter="ALL">All Orders</button>
+        <button type="button" class="menu-pill-btn ord-filter-btn" data-filter="ACTIVE">Active Queue</button>
+        <button type="button" class="menu-pill-btn ord-filter-btn" data-filter="CANCELLED">Cancelled / Refundable</button>
+      </div>
       <div id="ordersBox"></div>
     </main>
   </div>
@@ -29,33 +34,81 @@
     import { loadManagedRestaurants } from "./js/owner-context.js";
     import {
       OWNER_SIDEBAR_ITEMS, renderSidebar, escapeHtml, formatCurrency, formatDate,
-      formatTimeShort, formatOrderStatus, statusBadgeClass, renderLoading, renderEmpty, renderError, showToast
+      formatTimeShort, formatOrderStatus, statusBadgeClass, openModal, closeModal, renderLoading, renderEmpty, renderError, showToast
     } from "./js/ui.js";
 
     renderSidebar("ownerSidebar", OWNER_SIDEBAR_ITEMS, "order-management.html");
     let activeRest = null;
     let pollTimer = null;
+    let orderFilter = "ALL";
+    let lastOrders = [];
+    let paymentsByOrder = new Map();
 
-    async function loadOrders(restaurant, silent = false) {
-      activeRest = restaurant;
+    function openOwnerRefundModal(order, payment) {
+      const defaultReason = order.cancellationReason
+        ? `Cancelled order refund (${order.cancellationReason})`
+        : "Cancelled order - customer refund";
+      openModal(`Issue Customer Refund — ${order.orderNumber}`, `
+        <form id="ownerRefundForm">
+          <div class="card mb-2" style="padding:0.75rem;background:#f8fafc;">
+            <div class="flex-between small"><span>Customer</span><strong>${escapeHtml(order.customerName)}</strong></div>
+            <div class="flex-between small mt-1"><span>Paid via ${escapeHtml(payment.gateway)}${payment.demoTransaction ? " (Sandbox)" : ""}</span><strong>${formatCurrency(payment.amount)}</strong></div>
+          </div>
+          <div class="form-group">
+            <label for="owRefAmt">Refund Amount (INR) *</label>
+            <input id="owRefAmt" class="form-control" type="number" step="0.01" min="0.01" max="${Number(payment.amount || order.total)}" value="${Number(payment.amount || order.total).toFixed(2)}" required>
+          </div>
+          <div class="form-group">
+            <label for="owRefReason">Refund Reason *</label>
+            <input id="owRefReason" class="form-control" value="${escapeHtml(defaultReason)}" required>
+          </div>
+          <button id="owRefSubmitBtn" type="submit" class="btn btn-primary" style="width:100%;">Confirm &amp; Process Refund</button>
+        </form>
+      `);
+      document.getElementById("ownerRefundForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const submitBtn = document.getElementById("owRefSubmitBtn");
+        submitBtn.disabled = true;
+        try {
+          await api.post("/refunds", {
+            paymentId: payment.id,
+            amount: Number(document.getElementById("owRefAmt").value),
+            reason: document.getElementById("owRefReason").value.trim()
+          });
+          closeModal();
+          showToast(`Refund issued for ${order.orderNumber}`, "success");
+          if (activeRest) loadOrders(activeRest, true);
+        } catch (err) {
+          showToast(err.message || "Refund failed", "error");
+          submitBtn.disabled = false;
+        }
+      });
+    }
+
+    function renderOrdersList() {
       const box = document.getElementById("ordersBox");
-      if (!restaurant) { renderEmpty(box, "No restaurant selected"); return; }
-      if (!silent) renderLoading(box, "Loading orders...");
-      let orders;
-      try {
-        orders = await api.get(`/restaurant/orders?restaurantId=${encodeURIComponent(restaurant.id)}`);
-      } catch (err) {
-        if (!silent) renderError(box, err.message || "Unable to load orders", () => loadOrders(restaurant));
-        return;
-      }
-      if (!orders.length) {
-        renderEmpty(box, "No orders yet", "Incoming customer orders will appear here.");
+      const filtered = lastOrders.filter(o => {
+        if (orderFilter === "ACTIVE") return !["COMPLETED", "CANCELLED", "REJECTED", "DELIVERED"].includes(o.status);
+        if (orderFilter === "CANCELLED") return o.status === "CANCELLED" || o.status === "REJECTED" || o.paymentStatus === "REFUNDED" || o.paymentStatus === "PARTIALLY_REFUNDED";
+        return true;
+      });
+      if (!filtered.length) {
+        renderEmpty(box, orderFilter === "CANCELLED" ? "No cancelled or refunded orders" : "No matching orders", "Orders matching this filter will appear here.");
         return;
       }
 
-      box.innerHTML = `<div class="grid">${orders.map(o => {
+      box.innerHTML = `<div class="grid">${filtered.map(o => {
         const readyTarget = o.orderType === "DELIVERY" ? "READY_FOR_DELIVERY"
           : (o.orderType === "TAKEAWAY" ? "READY_FOR_PICKUP" : "READY");
+        const payRec = paymentsByOrder.get(o.id);
+        const payBadgeCls = o.paymentStatus === "REFUNDED" ? "badge-gray" : (o.paymentStatus === "PARTIALLY_REFUNDED" ? "badge-amber" : "badge-green");
+        const payLabel = o.paymentStatus === "REFUNDED"
+          ? "REFUNDED"
+          : (o.paymentStatus === "PARTIALLY_REFUNDED"
+              ? "PARTIALLY REFUNDED"
+              : `PAID VERIFIED (${escapeHtml(o.paymentMethod || "ONLINE")})`);
+        const isCancelledOrRejected = o.status === "CANCELLED" || o.status === "REJECTED";
+        const canOwnerRefund = payRec && (payRec.status === "SUCCESS" || payRec.status === "PARTIALLY_REFUNDED") && (isCancelledOrRejected || o.paymentStatus !== "REFUNDED");
         return `
         <article class="card">
           <div class="flex-between">
@@ -71,12 +124,13 @@
             </div>
             <div class="flex-row">
               <span class="badge ${statusBadgeClass(o.status)}">${escapeHtml(formatOrderStatus(o.status))}</span>
-              <span class="badge ${o.paymentStatus === "SUCCESS" ? "badge-green" : "badge-amber"}">PAID VERIFIED (${escapeHtml(o.paymentMethod || "ONLINE")})</span>
+              <span class="badge ${payBadgeCls}">${payLabel}</span>
               <strong>${formatCurrency(o.total)}</strong>
             </div>
           </div>
           <p class="small mt-1">${(o.itemsSnapshot || []).map(i => `${i.quantity}× ${escapeHtml(i.itemName)}`).join(", ")}</p>
           ${o.customerArrivalMessage ? `<p class="small muted">Arrival Note: ${escapeHtml(o.customerArrivalMessage)}</p>` : ""}
+          ${o.cancellationReason ? `<p class="small" style="color:#b91c1c;">Cancellation Reason: ${escapeHtml(o.cancellationReason)}</p>` : ""}
           ${o.estimatedReadyAt ? `<p class="small muted">Calculated Ready Target (IST): <strong>${formatTimeShort(o.estimatedReadyAt)}</strong></p>` : ""}
           ${o.deliveryInstructions ? `<p class="small muted">Note: ${escapeHtml(o.deliveryInstructions)}</p>` : ""}
           ${o.kitchenDelayNote ? `<p class="small" style="color:var(--primary);">Kitchen Update: ${escapeHtml(o.kitchenDelayNote)}</p>` : ""}
@@ -90,6 +144,8 @@
             ${["READY", "READY_FOR_PICKUP"].includes(o.status) && (o.orderType === "DINE_IN" || o.orderType === "ADVANCE_DINE_IN") ? `<button class="btn btn-sm btn-primary act-btn" data-id="${escapeHtml(o.id)}" data-status="SERVED">Mark Served</button>` : ""}
             ${["READY", "READY_FOR_PICKUP", "SERVED"].includes(o.status) ? `<button class="btn btn-sm btn-primary act-btn" data-id="${escapeHtml(o.id)}" data-status="COMPLETED">Mark Completed</button>` : ""}
             ${!["COMPLETED", "CANCELLED", "REJECTED", "DELIVERED"].includes(o.status) ? `<button class="btn btn-sm btn-outline delay-btn" data-id="${escapeHtml(o.id)}">Mark Delayed</button>` : ""}
+            ${canOwnerRefund && isCancelledOrRejected ? `<button class="btn btn-sm btn-danger owner-ref-btn" data-id="${escapeHtml(o.id)}">💸 Refund Customer</button>` : ""}
+            ${canOwnerRefund && !isCancelledOrRejected && o.status !== "AWAITING_PAYMENT" ? `<button class="btn btn-sm btn-outline owner-ref-btn" data-id="${escapeHtml(o.id)}">Issue Refund</button>` : ""}
             <button class="btn btn-sm btn-outline inv-btn" data-id="${escapeHtml(o.id)}" data-num="${escapeHtml(o.orderNumber)}">Invoice PDF</button>
           </div>
         </article>`;
@@ -123,8 +179,16 @@
           const reason = prompt("Reason for rejecting order:");
           if (!reason) return;
           await api.patch(`/orders/${btn.dataset.id}/status`, { status: "REJECTED", reason });
-          showToast("Order rejected", "success");
+          showToast("Order rejected — you can refund the customer below.", "info");
           loadOrders(activeRest, true);
+        });
+      });
+
+      box.querySelectorAll(".owner-ref-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const order = lastOrders.find(o => o.id === btn.dataset.id);
+          const payment = paymentsByOrder.get(btn.dataset.id);
+          if (order && payment) openOwnerRefundModal(order, payment);
         });
       });
 
@@ -132,6 +196,41 @@
         btn.addEventListener("click", () => triggerAuthenticatedDownload(`/orders/${btn.dataset.id}/invoice`, `invoice-${btn.dataset.num}.pdf`));
       });
     }
+
+    async function loadOrders(restaurant, silent = false) {
+      activeRest = restaurant;
+      const box = document.getElementById("ordersBox");
+      if (!restaurant) { renderEmpty(box, "No restaurant selected"); return; }
+      if (!silent) renderLoading(box, "Loading orders...");
+      try {
+        const [orders, payments] = await Promise.all([
+          api.get(`/restaurant/orders?restaurantId=${encodeURIComponent(restaurant.id)}`),
+          api.get(`/restaurant/payments?restaurantId=${encodeURIComponent(restaurant.id)}`).catch(() => [])
+        ]);
+        lastOrders = orders || [];
+        paymentsByOrder = new Map();
+        (payments || []).forEach(p => {
+          if (p.orderId && (!paymentsByOrder.has(p.orderId) || p.status === "SUCCESS" || p.status === "PARTIALLY_REFUNDED" || p.status === "REFUNDED")) {
+            paymentsByOrder.set(p.orderId, p);
+          }
+        });
+        if (!lastOrders.length) {
+          renderEmpty(box, "No orders yet", "Incoming customer orders will appear here.");
+          return;
+        }
+        renderOrdersList();
+      } catch (err) {
+        if (!silent) renderError(box, err.message || "Unable to load orders", () => loadOrders(restaurant));
+      }
+    }
+
+    document.querySelectorAll(".ord-filter-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        orderFilter = btn.dataset.filter;
+        document.querySelectorAll(".ord-filter-btn").forEach(b => b.classList.toggle("active", b === btn));
+        renderOrdersList();
+      });
+    });
 
     document.getElementById("refreshOrdersBtn").addEventListener("click", () => { if (activeRest) loadOrders(activeRest); });
 

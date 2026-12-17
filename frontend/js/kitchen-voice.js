@@ -3,6 +3,7 @@
  * Works directly on the vendor's mobile phone or desktop browser without external soundboxes.
  */
 const SPOKEN_CACHE_KEY = "foodspot_spoken_announcements_v1";
+const SPOKEN_SEMANTIC_KEY = "foodspot_spoken_semantic_v1";
 const VOICE_PREFS_KEY = "foodspot_voice_prefs_v1";
 
 export class KitchenVoiceAssistant {
@@ -12,17 +13,20 @@ export class KitchenVoiceAssistant {
     this.speaking = false;
     this.queue = [];
     this.queuedIds = new Set();
-    this.spokenIds = this.loadSpokenCache();
+    this.spokenIds = this.loadCacheSet(SPOKEN_CACHE_KEY);
+    this.spokenSemanticKeys = this.loadCacheSet(SPOKEN_SEMANTIC_KEY);
     this.prefs = this.loadPrefs();
     this.audioCtx = null;
     this.onStateChange = null;
+    this.onSpokenCallback = null;
     this._speakWatchdog = null;
+    this._activeUtterance = null;
   }
 
-  loadSpokenCache() {
+  loadCacheSet(key) {
     try {
-      const arr = JSON.parse(localStorage.getItem(SPOKEN_CACHE_KEY) || "[]");
-      return new Set(Array.isArray(arr) ? arr.slice(-200) : []);
+      const arr = JSON.parse(localStorage.getItem(key) || "[]");
+      return new Set(Array.isArray(arr) ? arr.slice(-300) : []);
     } catch {
       return new Set();
     }
@@ -30,9 +34,41 @@ export class KitchenVoiceAssistant {
 
   saveSpokenCache() {
     try {
-      const arr = Array.from(this.spokenIds).slice(-200);
-      localStorage.setItem(SPOKEN_CACHE_KEY, JSON.stringify(arr));
+      localStorage.setItem(SPOKEN_CACHE_KEY, JSON.stringify(Array.from(this.spokenIds).slice(-300)));
+      localStorage.setItem(SPOKEN_SEMANTIC_KEY, JSON.stringify(Array.from(this.spokenSemanticKeys).slice(-300)));
     } catch {}
+  }
+
+  semanticKeyFor(a) {
+    if (!a) return "";
+    if (a.dedupeKey) return String(a.dedupeKey);
+    const type = String(a.type || "").toUpperCase();
+    if (a.orderId && (type === "NEW_ORDER" || type === "PREP_START_DUE" || type === "CUSTOMER_ARRIVED")) {
+      return `${type}:${a.orderId}`;
+    }
+    return "";
+  }
+
+  hasAlreadySpoken(a) {
+    if (!a) return true;
+    if (a.id && (this.spokenIds.has(a.id) || this.queuedIds.has(a.id))) return true;
+    const sk = this.semanticKeyFor(a);
+    return Boolean(sk && (this.spokenSemanticKeys.has(sk) || this.queuedIds.has(sk)));
+  }
+
+  markAnnouncementSpoken(item) {
+    if (!item || String(item.id || "").startsWith("manual_")) return;
+    if (item.id) this.spokenIds.add(item.id);
+    if (item.semanticKey) this.spokenSemanticKeys.add(item.semanticKey);
+    // Also mark covered order keys when NEW_ORDER already spoke for an order
+    if (item.orderId && String(item.type || "").toUpperCase() === "NEW_ORDER") {
+      this.spokenSemanticKeys.add(`NEW_ORDER:${item.orderId}`);
+      this.spokenSemanticKeys.add(`PREP_START_DUE:${item.orderId}`);
+    }
+    this.saveSpokenCache();
+    if (typeof this.onSpokenCallback === "function" && item.id) {
+      try { this.onSpokenCallback(item.id); } catch {}
+    }
   }
 
   loadPrefs() {
@@ -72,7 +108,7 @@ export class KitchenVoiceAssistant {
       this.playChime();
     }
     const pending = Array.isArray(initialAnnouncements)
-      ? initialAnnouncements.filter(a => this.isSpeakable(a) && !this.spokenIds.has(a.id))
+      ? initialAnnouncements.filter(a => this.isSpeakable(a) && !this.hasAlreadySpoken(a))
       : [];
     if (pending.length > 0) {
       this.enqueueAnnouncements(pending);
@@ -108,12 +144,14 @@ export class KitchenVoiceAssistant {
     if (!this.enabled || !Array.isArray(announcements)) return;
     // Sort chronological ascending so older missed items speak before newer ones
     const pending = announcements
-      .filter(a => this.isSpeakable(a) && !this.spokenIds.has(a.id) && !this.queuedIds.has(a.id))
+      .filter(a => this.isSpeakable(a) && !this.hasAlreadySpoken(a))
       .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
 
     for (const a of pending) {
+      const sk = this.semanticKeyFor(a);
       this.queuedIds.add(a.id);
-      this.queue.push({ id: a.id, text: a.message, type: a.type });
+      if (sk) this.queuedIds.add(sk);
+      this.queue.push({ id: a.id, text: a.message, type: a.type, orderId: a.orderId || "", semanticKey: sk });
     }
     if (pending.length > 0) {
       this.drainQueue();
@@ -166,27 +204,33 @@ export class KitchenVoiceAssistant {
       }
 
       let finished = false;
-      const finish = (markCache = true) => {
+      const finish = () => {
         if (finished) return;
         finished = true;
         if (this._speakWatchdog) {
           clearTimeout(this._speakWatchdog);
           this._speakWatchdog = null;
         }
-        if (markCache && next.id && !String(next.id).startsWith("manual_")) {
-          this.spokenIds.add(next.id);
-          this.saveSpokenCache();
-        }
+        this._activeUtterance = null;
         this.queuedIds.delete(next.id);
+        if (next.semanticKey) this.queuedIds.delete(next.semanticKey);
         this.speaking = false;
         this.notifyChange();
         setTimeout(() => this.drainQueue(), 250);
       };
-      this._speakWatchdog = setTimeout(() => finish(false), 12000);
-      utter.onend = () => finish(true);
-      utter.onerror = () => finish(false);
+
+      // Record spoken state immediately before speaking so stalled onend/onerror or polling NEVER repeats the same order
+      this.markAnnouncementSpoken(next);
+      this._activeUtterance = utter;
+      this._speakWatchdog = setTimeout(() => finish(), 25000);
+      utter.onend = () => finish();
+      utter.onerror = () => finish();
       window.speechSynthesis.speak(utter);
     } catch {
+      this.markAnnouncementSpoken(next);
+      this.queuedIds.delete(next.id);
+      if (next.semanticKey) this.queuedIds.delete(next.semanticKey);
+      this._activeUtterance = null;
       if (this._speakWatchdog) {
         clearTimeout(this._speakWatchdog);
         this._speakWatchdog = null;

@@ -64,8 +64,10 @@ public class KitchenAssistantService {
         ZoneId zone = zoneFor(restaurant);
         String itemsDesc = formatItemsPhrase(order.getItemsSnapshot());
         String dest = formatDestination(order);
-        int prepMins = Math.max(1, order.getEstimatedPreparationTimeMinutes());
-        String prepText = "Prep time " + prepMins + " mins.";
+        int prepMins = Math.max(0, order.getEstimatedPreparationTimeMinutes());
+        String prepText = prepMins == 0
+                ? "Ready immediately (0 mins prep)."
+                : ("Prep time " + prepMins + " mins.");
         String arrivalText = order.isAdvanceOrder()
                 ? formatTime(order.getExpectedArrivalAt(), order.getExpectedArrivalDisplay(), zone)
                 : null;
@@ -94,7 +96,14 @@ public class KitchenAssistantService {
                     + ". Should be ready at " + readyByText + ". " + prepText
                     + (arrivalText != null ? " Expected arrival at " + arrivalText + "." : "")
                     + arrivalNote;
-            created = saveUniqueAnnouncement(order, "NEW_ORDER", msg, "NEW:" + order.getId(), System.currentTimeMillis(), List.of());
+            List<String> covered = new ArrayList<>();
+            covered.add("PREP_DUE:" + order.getId() + ":" + order.getScheduledPrepStartAt());
+            if (order.getItemsSnapshot() != null) {
+                for (OrderItemSnapshot snap : order.getItemsSnapshot()) {
+                    covered.add(orderDishKey(order, snap));
+                }
+            }
+            created = saveUniqueAnnouncement(order, "NEW_ORDER", msg, "NEW:" + order.getId(), System.currentTimeMillis(), covered);
         }
 
         notifyKitchenTeam(order, restaurant,
@@ -245,7 +254,9 @@ public class KitchenAssistantService {
                 continue;
             }
             String orderKey = "PREP_DUE:" + o.getId() + ":" + o.getScheduledPrepStartAt();
-            if (announcedKeys.contains(orderKey) || announcementRepository.findByDedupeKey(orderKey).isPresent()) {
+            if (announcedKeys.contains("NEW:" + o.getId())
+                    || announcedKeys.contains(orderKey)
+                    || announcementRepository.findByDedupeKey(orderKey).isPresent()) {
                 continue;
             }
             if (o.getScheduledPrepStartAt() <= now + BATCH_PREP_LOOKAHEAD_MS) {
