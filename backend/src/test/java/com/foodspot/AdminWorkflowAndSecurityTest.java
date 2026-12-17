@@ -301,6 +301,18 @@ class AdminWorkflowAndSecurityTest {
         cartAdd.setMenuItemId("item_1");
         cartAdd.setQuantity(1);
         assertThrows(ForbiddenException.class, () -> cartService.addItem("u_fresh_owner", cartAdd));
+
+        // 7. Assigning an owner as staff rejects BEFORE saving StaffMember in repository
+        assertThrows(ConflictException.class, () -> staffService.assignStaff(realOwner, "rest_staff_check", ownerAsCookReq));
+        verify(restaurantRepository, never()).saveStaff(eq("rest_staff_check"), argThat(m -> "u_fresh_owner".equals(m.getUid())));
+
+        // 8. Legacy multi-role arrays collapse deterministically to strictly ONE exclusive role
+        assertEquals(List.of(UserRole.RESTAURANT_OWNER),
+                com.foodspot.utility.UserRolePolicy.normalizeExclusive(List.of(UserRole.CUSTOMER, UserRole.RESTAURANT_OWNER)));
+        assertEquals(List.of(UserRole.KITCHEN_STAFF),
+                com.foodspot.utility.UserRolePolicy.normalizeExclusive(List.of(UserRole.CUSTOMER, UserRole.KITCHEN_STAFF)));
+        assertEquals(List.of(UserRole.PLATFORM_ADMIN),
+                com.foodspot.utility.UserRolePolicy.normalizeExclusive(List.of(UserRole.CUSTOMER, UserRole.RESTAURANT_OWNER, UserRole.PLATFORM_ADMIN)));
     }
 
     @Test

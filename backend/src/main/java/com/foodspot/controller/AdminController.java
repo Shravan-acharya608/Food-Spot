@@ -63,7 +63,13 @@ public class AdminController {
 
     @GetMapping("/users")
     public ApiResponse<List<UserProfile>> listUsers() {
-        return ApiResponse.ok(adminService.listUsers(permissionGuard.currentUser()));
+        List<UserProfile> users = adminService.listUsers(permissionGuard.currentUser());
+        for (UserProfile profile : users) {
+            if (com.foodspot.utility.UserRolePolicy.needsNormalization(profile.getRoles())) {
+                profile.setRoles(com.foodspot.utility.UserRolePolicy.normalizeExclusive(profile.getRoles()));
+            }
+        }
+        return ApiResponse.ok(users);
     }
 
     @PatchMapping("/users/{uid}/status")

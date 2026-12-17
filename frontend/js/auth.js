@@ -139,15 +139,20 @@ export function initSessionObserver(activePage = "", options = {}) {
       }
 
       const reason = mapAuthError(err);
+      const preservedRoles = fastCached?.profile?.uid === firebaseUser.uid
+        && Array.isArray(fastCached?.profile?.roles)
+        && fastCached.profile.roles.length > 0
+        ? [fastCached.profile.roles[0]]
+        : [];
       const fallbackSession = {
         backendOffline: true,
         backendError: reason,
         profile: {
           uid: firebaseUser.uid,
-          fullName: firebaseUser.displayName || firebaseUser.email || "FoodSpot User",
-          email: firebaseUser.email || "",
-          profileImageUrl: firebaseUser.photoURL || "",
-          roles: ["CUSTOMER"],
+          fullName: fastCached?.profile?.fullName || firebaseUser.displayName || firebaseUser.email || "FoodSpot User",
+          email: fastCached?.profile?.email || firebaseUser.email || "",
+          profileImageUrl: fastCached?.profile?.profileImageUrl || firebaseUser.photoURL || "",
+          roles: preservedRoles,
           emailVerified: Boolean(firebaseUser.emailVerified)
         }
       };

@@ -114,6 +114,10 @@
     }
 
     function adjustQuickItem(itemId, delta) {
+      if (hasNonCustomerRole(getCachedSession())) {
+        showToast("Owner, Kitchen Staff, and Admin accounts have separate portals and cannot place Customer orders.", "error");
+        return;
+      }
       const item = (menuData.items || []).find(i => i.id === itemId);
       if (!item) return;
       const cur = quickSelection.get(itemId)?.qty || 0;

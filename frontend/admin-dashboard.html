@@ -327,7 +327,13 @@
               const roleMatch = roleFilter === "ALL"
                 || (roleFilter === "OWNERS" && roles.includes("RESTAURANT_OWNER"))
                 || (roleFilter === "KITCHEN" && roles.includes("KITCHEN_STAFF"))
-                || (roleFilter === "CUSTOMERS" && roles.includes("CUSTOMER") && !roles.includes("RESTAURANT_OWNER") && !roles.includes("PLATFORM_ADMIN"));
+                || (roleFilter === "CUSTOMERS"
+                    && roles.includes("CUSTOMER")
+                    && !roles.includes("RESTAURANT_OWNER")
+                    && !roles.includes("PLATFORM_ADMIN")
+                    && !roles.includes("KITCHEN_STAFF")
+                    && !roles.includes("RESTAURANT_MANAGER")
+                    && !roles.includes("DELIVERY_PARTNER"));
               if (!roleMatch) return false;
               if (!q) return true;
               return (u.fullName || "").toLowerCase().includes(q)
@@ -338,10 +344,11 @@
             tbody.innerHTML = list.map(u => {
               const isSelf = u.uid === currentAdminUid;
               const isAdmin = (u.roles || []).includes("PLATFORM_ADMIN");
+              const singleRole = (u.roles && u.roles[0]) || "CUSTOMER";
               return `
                 <tr>
                   <td><strong>${escapeHtml(u.fullName)}</strong><div class="small muted">${escapeHtml(u.email)}${u.phone ? ` · ${escapeHtml(u.phone)}` : ""}</div></td>
-                  <td class="small">${escapeHtml((u.roles || []).join(", "))}</td>
+                  <td class="small"><span class="badge ${singleRole === "PLATFORM_ADMIN" ? "badge-red" : (singleRole === "RESTAURANT_OWNER" ? "badge-amber" : (singleRole === "KITCHEN_STAFF" ? "badge-green" : "badge-gray"))}">${escapeHtml(singleRole)}</span></td>
                   <td><span class="badge ${u.accountStatus === "ACTIVE" ? "badge-green" : "badge-red"}">${escapeHtml(u.accountStatus)}</span></td>
                   <td class="flex-row">
                     ${isSelf || isAdmin
@@ -375,7 +382,7 @@
               </div>
             </div>
             <div class="table-wrap"><table class="data-table">
-              <thead><tr><th>User</th><th>Roles</th><th>Status</th><th>Actions</th></tr></thead>
+              <thead><tr><th>User</th><th>Exclusive Role</th><th>Status</th><th>Actions</th></tr></thead>
               <tbody id="adminUsersBody"></tbody>
             </table></div>`;
           const sEl = document.getElementById("usrSearch");

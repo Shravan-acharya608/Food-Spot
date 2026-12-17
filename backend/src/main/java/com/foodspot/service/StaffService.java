@@ -62,6 +62,25 @@ public class StaffService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "No registered FoodSpot user found with email " + req.getEmail()));
 
+        java.util.List<UserRole> existingRoles = target.getRoles() != null ? target.getRoles() : java.util.List.of();
+        for (UserRole existing : existingRoles) {
+            if (existing != UserRole.CUSTOMER && existing != req.getRole()) {
+                throw new com.foodspot.exception.ConflictException("ROLE_CONFLICT",
+                        "This user already holds the role " + existing.name()
+                                + ". One account can hold only one role — ask them to create a separate staff account.");
+            }
+        }
+        if (target.getUid().equals(user.getUid()) || !restaurantRepository.findByOwnerUid(target.getUid()).isEmpty()) {
+            throw new com.foodspot.exception.ConflictException("ROLE_CONFLICT",
+                    "Restaurant owners already have full Kitchen access and cannot also be assigned a Kitchen/Manager Staff role.");
+        }
+        if (!existingRoles.contains(req.getRole())
+                && orderRepository != null
+                && !orderRepository.findByCustomerUid(target.getUid()).isEmpty()) {
+            throw new com.foodspot.exception.ConflictException("CUSTOMER_HISTORY_CONFLICT",
+                    "This user already has Customer order history. One account cannot be both a Customer and Kitchen Staff.");
+        }
+
         StaffMember member = new StaffMember();
         member.setUid(target.getUid());
         member.setRestaurantId(restaurantId);
@@ -77,26 +96,7 @@ public class StaffService {
         member.setAssignedAt(System.currentTimeMillis());
         restaurantRepository.saveStaff(restaurantId, member);
 
-        java.util.List<UserRole> existingRoles = target.getRoles() != null ? target.getRoles() : java.util.List.of();
-        for (UserRole existing : existingRoles) {
-            if (existing != UserRole.CUSTOMER && existing != req.getRole()) {
-                throw new com.foodspot.exception.ConflictException("ROLE_CONFLICT",
-                        "This user already holds the role " + existing.name()
-                                + ". One account can hold only one role — ask them to create a separate staff account.");
-            }
-        }
-        if (!restaurantRepository.findByOwnerUid(target.getUid()).isEmpty()) {
-            throw new com.foodspot.exception.ConflictException("ROLE_CONFLICT",
-                    "Restaurant owners cannot also be assigned as kitchen/manager staff.");
-        }
-        if (!existingRoles.contains(req.getRole())
-                && orderRepository != null
-                && !orderRepository.findByCustomerUid(target.getUid()).isEmpty()) {
-            throw new com.foodspot.exception.ConflictException("CUSTOMER_HISTORY_CONFLICT",
-                    "This user already has Customer order history. One account cannot be both a Customer and Kitchen Staff.");
-        }
-
-        if (!existingRoles.contains(req.getRole()) || existingRoles.size() > 1) {
+        if (!existingRoles.contains(req.getRole()) || existingRoles.size() != 1) {
             target.setRoles(new java.util.ArrayList<>(java.util.List.of(req.getRole())));
             target.setUpdatedAt(System.currentTimeMillis());
             userRepository.save(target);

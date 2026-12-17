@@ -148,6 +148,10 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
             profile.setRoles(new java.util.ArrayList<>(java.util.List.of(UserRole.PLATFORM_ADMIN)));
             changed = true;
             log.info("Provisioned exclusive PLATFORM_ADMIN role for verified user {}", uid);
+        } else if (com.foodspot.utility.UserRolePolicy.needsNormalization(profile.getRoles())) {
+            profile.setRoles(com.foodspot.utility.UserRolePolicy.normalizeExclusive(profile.getRoles()));
+            changed = true;
+            log.info("Normalized legacy profile {} to exclusive single role {}", uid, profile.getRoles().get(0));
         }
 
         if (changed || profile.getCreatedAt() == now) {
